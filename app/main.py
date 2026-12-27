@@ -185,7 +185,7 @@ async def twilio(request: Request, tasks: BackgroundTasks):
     if not token:
         raise HTTPException(503, "WhatsApp не настроен")
     form = {k: str(v) for k, v in (await request.form()).items()}
-    base = os.getenv("PUBLIC_URL", "").rstrip("/") or str(request.base_url).rstrip("/")
+    base = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/") or str(request.base_url).rstrip("/")
     if not valid_signature(base + "/twilio", form, request.headers.get("X-Twilio-Signature", ""), token):
         raise HTTPException(403, "Неверная подпись")
     empty = Response("<Response/>", media_type="application/xml")

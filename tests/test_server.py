@@ -81,3 +81,10 @@ def test_model_answer_is_converted_and_checked(monkeypatch):
     assert p.people == 2 and p.kids and p.restaurant is None and p.dishes[0].text == "плов" and p.allergies == ["орехи"]
     answer.stop_reason = "refusal"
     assert asyncio.run(llm.understand("плов на двоих пожалуйста")).people == 2      # запасной разбор по правилам
+
+
+def test_render_address_is_used_for_signature(client, monkeypatch):
+    monkeypatch.delenv("PUBLIC_URL")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://bot.example.com")
+    form = {"From": "whatsapp:+70000000000", "Body": "плов", "MessageSid": "SM3"}
+    assert client.post("/twilio", data=form, headers={"X-Twilio-Signature": sign(form)}).status_code == 200
