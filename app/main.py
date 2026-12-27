@@ -1,8 +1,9 @@
-"""Сервер: веб-чат, WhatsApp через Twilio и панель ресторана."""
+"""Сервер: веб-чат, WhatsApp (Meta Cloud API или Twilio) и панель ресторана."""
 import asyncio
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -92,7 +93,7 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": bool(os.getenv("TWILIO_AUTH_TOKEN"))}
+    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": meta_ready() or bool(os.getenv("TWILIO_AUTH_TOKEN"))}
 
 
 @app.post("/api/chat")
@@ -196,6 +197,91 @@ async def twilio(request: Request, tasks: BackgroundTasks):
         return empty
     parts = split_message(await twilio_answer(form))
     return Response("<Response>" + "".join(f"<Message>{escape(x)}</Message>" for x in parts) + "</Response>", media_type="application/xml")
+
+
+# ------------------------------------------------------------------ WhatsApp (Meta Cloud API)
+GRAPH = "https://graph.facebook.com/" + (os.getenv("META_API_VERSION") or "v23.0")
+
+
+def meta_ready() -> bool:
+    return all(os.getenv(k) for k in ("META_TOKEN", "META_PHONE_ID", "META_APP_SECRET", "META_VERIFY_TOKEN"))
+
+
+def meta_auth() -> dict:
+    return {"Authorization": "Bearer " + os.environ["META_TOKEN"]}
+
+
+@app.get("/whatsapp")
+def meta_verify(request: Request):
+    """Meta один раз проверяет адрес: нужно вернуть её число, если совпал наш секрет."""
+    q, want = request.query_params, os.getenv("META_VERIFY_TOKEN")
+    if want and q.get("hub.mode") == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", "").encode(), want.encode()):
+        return Response(q.get("hub.challenge", ""), media_type="text/plain")
+    raise HTTPException(403, "Неверный проверочный код")
+
+
+@app.post("/whatsapp")
+async def meta_webhook(request: Request, tasks: BackgroundTasks):
+    if not meta_ready():
+        raise HTTPException(503, "WhatsApp не настроен")
+    raw = await request.body()
+    want = "sha256=" + hmac.new(os.environ["META_APP_SECRET"].encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want.encode(), request.headers.get("X-Hub-Signature-256", "").encode()):
+        raise HTTPException(403, "Неверная подпись")
+    for entry in json.loads(raw).get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            if value.get("metadata", {}).get("phone_number_id") != os.environ["META_PHONE_ID"]:
+                continue
+            for m in value.get("messages", []):         # статусы доставки сюда не попадают
+                if m.get("from") and store.first_time(m["id"]):
+                    tasks.add_task(meta_handle, m)
+    return {"ok": True}         # отвечаем сразу, иначе Meta пришлёт сообщение повторно
+
+
+async def meta_handle(m: dict):
+    try:
+        user = "whatsapp:+" + m["from"]
+        if m.get("type") == "text":
+            answer = await reply(user, m["text"]["body"])
+        elif m.get("type") == "audio":
+            audio = await meta_media(m["audio"]["id"])
+            heard = await voice.transcribe(audio, m["audio"].get("mime_type", "audio/ogg")) if audio else None
+            answer = f"🎤 «{heard}»\n\n" + await reply(user, heard) if heard else NOT_HEARD
+        elif m.get("type") in ("reaction", "system", "unsupported"):
+            return
+        else:
+            answer = "Я понимаю текст и голосовые сообщения. Напишите, что хочется поесть."
+    except Exception:
+        log.exception("ошибка обработки сообщения")
+        answer = "Произошла ошибка, попробуйте ещё раз через минуту."
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            for part in split_message(answer):
+                r = await c.post(f"{GRAPH}/{os.environ['META_PHONE_ID']}/messages", headers=meta_auth(),
+                                 json={"messaging_product": "whatsapp", "to": m["from"], "type": "text", "text": {"body": part}})
+                if r.status_code >= 400:
+                    err = r.json().get("error", {}) if "json" in r.headers.get("content-type", "") else {}
+                    log.error("Meta не приняла ответ: %s код %s %s", r.status_code, err.get("code"), err.get("message", "")[:200])
+                    return
+    except (httpx.HTTPError, ValueError) as e:
+        log.error("не отправил ответ через Meta: %s", type(e).__name__)
+
+
+async def meta_media(media_id: str) -> bytes | None:
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            info = await c.get(f"{GRAPH}/{media_id}", headers=meta_auth())
+            info.raise_for_status()
+            url = info.json()["url"]
+            if not re.match(r"https://([\w-]+\.)*(fbsbx|facebook|fbcdn|whatsapp)\.(com|net)/", url):
+                return None         # токен отправляем только на адреса Meta
+            r = await c.get(url, headers=meta_auth())
+        r.raise_for_status()
+        return r.content if len(r.content) <= MAX_AUDIO else None
+    except (httpx.HTTPError, KeyError, ValueError) as e:
+        log.warning("не скачал голосовое: %s", type(e).__name__)
+        return None
 
 
 # ------------------------------------------------------------------ панель ресторана

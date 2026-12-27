@@ -8,7 +8,9 @@ services:
     envVars:
       - {key: ANTHROPIC_API_KEY, sync: false}
       - {key: ELEVENLABS_API_KEY, sync: false}
-      - {key: TWILIO_ACCOUNT_SID, sync: false}
-      - {key: TWILIO_AUTH_TOKEN, sync: false}
+      - {key: META_TOKEN, sync: false}
+      - {key: META_PHONE_ID, sync: false}
+      - {key: META_APP_SECRET, sync: false}
+      - {key: META_VERIFY_TOKEN, sync: false}
       - {key: PANEL_PASSWORD, sync: false}
       - {key: HASH_SALT, generateValue: true}

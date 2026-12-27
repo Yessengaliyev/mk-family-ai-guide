@@ -2,11 +2,11 @@
 
 Бот понимает обычные фразы на русском и казахском, подбирает ресторан и блюда из 8 ресторанов MK Family в Актобе, укладывается в бюджет и доводит заказ до оператора. Проект для QUATATHON, кейс 1.
 
-- WhatsApp: песочница Twilio, вебхук `/twilio`
+- WhatsApp: тестовый номер Meta (Cloud API), вебхук `/whatsapp`; есть и поддержка песочницы Twilio, вебхук `/twilio`
 - Веб-чат с тем же ботом: `/`
 - Панель ресторана: `/panel`
 
-> Живая ссылка, код `join …` и видео будут добавлены здесь после размещения.
+> Живая ссылка и видео будут добавлены здесь после размещения. Тестовый номер Meta отвечает только заранее добавленным номерам (до 5), поэтому проверить бота можно в веб-чате: это тот же бот.
 
 ## Что умеет
 
@@ -46,7 +46,7 @@
 | `app/dialog.py` | шаги диалога и тексты на двух языках |
 | `app/voice.py` | распознавание голоса (ElevenLabs) |
 | `app/store.py` | SQLite: диалоги, заказы, статистика |
-| `app/main.py` | сервер: веб-чат, Twilio, панель |
+| `app/main.py` | сервер: веб-чат, WhatsApp, панель |
 
 ## Запуск
 
@@ -65,14 +65,24 @@ uvicorn app.main:app --port 8000
 | Переменная | Зачем |
 |---|---|
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | понимание сложных фраз |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PUBLIC_URL` | WhatsApp |
+| `META_TOKEN`, `META_PHONE_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` | WhatsApp через Meta |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PUBLIC_URL` | WhatsApp через Twilio |
 | `ELEVENLABS_API_KEY` | голосовые сообщения |
 | `PANEL_PASSWORD` | вход в панель |
 | `HASH_SALT` | любая длинная случайная строка для обезличивания гостей |
 
 Ключи храните только в `.env` или в настройках хостинга.
 
+### WhatsApp через тестовый номер Meta
+
+1. На https://developers.facebook.com создайте приложение и добавьте WhatsApp. На странице API Setup добавьте свой номер в получатели.
+2. Впишите в `.env` или настройки хостинга: `META_PHONE_ID` (Phone number ID), `META_TOKEN` (временный действует сутки, для постоянной работы нужен токен System User), `META_APP_SECRET` (App settings → Basic) и `META_VERIFY_TOKEN` (придумайте сами).
+3. В настройках вебхука укажите `https://ВАШ_АДРЕС/whatsapp` и тот же `META_VERIFY_TOKEN`, затем подпишитесь на поле `messages`.
+
 ### WhatsApp через песочницу Twilio
+
+Песочница есть только в старой консоли Twilio, у новых аккаунтов она может не открыться.
+
 
 1. Разместите сервер на публичном адресе с HTTPS и запишите его в `PUBLIC_URL`.
 2. В Twilio откройте Messaging → Try it out → Send a WhatsApp message.
@@ -104,4 +114,4 @@ pytest -q
 
 ## Источники
 
-Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, Twilio Sandbox for WhatsApp.
+Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, Twilio Sandbox for WhatsApp.

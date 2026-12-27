@@ -88,3 +88,31 @@ def test_render_address_is_used_for_signature(client, monkeypatch):
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://bot.example.com")
     form = {"From": "whatsapp:+70000000000", "Body": "плов", "MessageSid": "SM3"}
     assert client.post("/twilio", data=form, headers={"X-Twilio-Signature": sign(form)}).status_code == 200
+
+
+def test_meta_webhook(client, monkeypatch):
+    import json
+    for k, v in dict(META_TOKEN="t", META_PHONE_ID="111", META_APP_SECRET="s", META_VERIFY_TOKEN="v").items():
+        monkeypatch.setenv(k, v)
+    sent = []
+
+    class Http:
+        def __init__(self, **_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+        async def post(self, url, headers, json):
+            sent.append((url, json))
+            return type("R", (), {"status_code": 200})()
+    monkeypatch.setattr(main.httpx, "AsyncClient", Http)
+    q = {"hub.mode": "subscribe", "hub.verify_token": "v", "hub.challenge": "42"}
+    assert client.get("/whatsapp", params=q).text == "42"
+    assert client.get("/whatsapp", params={**q, "hub.verify_token": "x"}).status_code == 403
+
+    def push(phone_id="111", mid="m1", secret=b"s"):
+        msg = {"from": "70000000000", "id": mid, "type": "text", "text": {"body": "Азиатское на двоих до 7000"}}
+        raw = json.dumps({"entry": [{"changes": [{"value": {"metadata": {"phone_number_id": phone_id}, "messages": [msg]}}]}]}).encode()
+        sig = "sha256=" + hmac.new(secret, raw, hashlib.sha256).hexdigest()
+        return client.post("/whatsapp", content=raw, headers={"X-Hub-Signature-256": sig}).status_code
+    assert push(secret=b"bad") == 403 and not sent
+    assert push() == 200 and push() == 200 and push(phone_id="999", mid="m2") == 200
+    assert len(sent) == 1 and sent[0][1]["to"] == "70000000000" and "Wok Point" in sent[0][1]["text"]["body"]
