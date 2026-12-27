@@ -1,0 +1,247 @@
+"""Сервер: веб-чат, WhatsApp через Twilio и панель ресторана."""
+import asyncio
+import base64
+import hashlib
+import hmac
+import logging
+import os
+import re
+import secrets
+import time
+from collections import Counter, defaultdict, deque
+from contextlib import asynccontextmanager
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, Field
+
+load_dotenv()
+
+from . import llm, voice                          # noqa: E402
+from .dialog import Bot, new_state                # noqa: E402
+from .menu import ITEMS                           # noqa: E402
+from .planner import CUISINE_NAME                # noqa: E402
+from .schedule import now_local                   # noqa: E402
+from .store import STATUSES, Store, guest_code    # noqa: E402
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("httpx").setLevel(logging.WARNING)      # в адресах Twilio есть идентификатор аккаунта
+log = logging.getLogger("bot")
+STATIC = Path(__file__).resolve().parent.parent / "static"
+MAX_AUDIO = 10 * 1024 * 1024
+store: Store = None
+locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+hits: dict[str, deque] = defaultdict(deque)
+
+
+@asynccontextmanager
+async def lifespan(_):
+    global store
+    store = store or Store()
+    warm = asyncio.create_task(llm.warm_up()) if llm.enabled() else None    # ссылка нужна, чтобы задачу не удалил сборщик мусора
+    yield
+    if warm:
+        warm.cancel()
+
+
+app = FastAPI(title="MK Family AI-гид", lifespan=lifespan)
+
+
+async def reply(user: str, text: str) -> str:
+    """Одно сообщение гостя: понять, ответить, сохранить."""
+    guest = guest_code(user)
+    async with locks[guest]:            # сообщения одного гостя обрабатываем строго по очереди
+        state, last = store.session(guest)
+        parsed = await llm.understand(text[:1000], last)
+        bot = Bot(state or new_state(), now_local())
+        answer = bot.handle(text, parsed)
+        for e in bot.events:
+            kind = e.pop("kind")
+            if kind == "order":
+                answer = answer.replace("{order_no}", store.add_order(guest, e))
+            else:
+                store.add_event(guest, kind, e)
+        store.save(guest, bot.s, answer)
+        return answer
+
+
+def limit(key: str, per_minute=30):
+    q, now = hits[key], time.monotonic()
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= per_minute:
+        raise HTTPException(429, "Слишком много сообщений, подождите минуту")
+    q.append(now)
+
+
+# ------------------------------------------------------------------ веб-чат
+class ChatIn(BaseModel):
+    session: str = Field(min_length=8, max_length=64)
+    text: str = Field(max_length=1000)
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "chat.html")
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": bool(os.getenv("TWILIO_AUTH_TOKEN"))}
+
+
+@app.post("/api/chat")
+async def chat(body: ChatIn, request: Request):
+    limit("ip:" + (request.client.host if request.client else "?"), 60)
+    limit("s:" + body.session)
+    return {"reply": await reply("web:" + body.session, body.text)}
+
+
+@app.post("/api/voice")
+async def chat_voice(request: Request, session: str = Form(min_length=8, max_length=64), audio: UploadFile = File()):
+    limit("v:" + (request.client.host if request.client else "?"), 10)
+    data = await audio.read(MAX_AUDIO + 1)
+    if len(data) > MAX_AUDIO:
+        raise HTTPException(413, "Слишком длинная запись")
+    text = await voice.transcribe(data, audio.content_type or "audio/webm")
+    if not text:
+        return {"heard": None, "reply": NOT_HEARD}
+    return {"heard": text, "reply": await reply("web:" + session, text)}
+
+
+NOT_HEARD = "Не смог разобрать голосовое. Напишите, пожалуйста, текстом. / Дауыстық хабарламаны түсінбедім, мәтінмен жазыңызшы."
+
+
+# ------------------------------------------------------------------ WhatsApp (Twilio)
+def valid_signature(url: str, params: dict, signature: str, token: str) -> bool:
+    """Подпись Twilio: HMAC-SHA1 от адреса и отсортированных полей формы."""
+    data = url + "".join(k + params[k] for k in sorted(params))
+    want = base64.b64encode(hmac.new(token.encode(), data.encode(), hashlib.sha1).digest()).decode()
+    return hmac.compare_digest(want, signature)
+
+
+def split_message(text: str, size=1500) -> list[str]:
+    """WhatsApp через Twilio принимает не больше 1600 знаков."""
+    out, cur = [], ""
+    for line in text.split("\n"):
+        if len(cur) + len(line) + 1 > size:
+            out.append(cur)
+            cur = ""
+        cur += ("\n" if cur else "") + line
+    return out + [cur] if cur else out
+
+
+async def twilio_answer(form: dict) -> str:
+    text = form.get("Body", "")
+    if int(form.get("NumMedia") or 0) and form.get("MediaContentType0", "").startswith("audio"):
+        audio = await twilio_media(form.get("MediaUrl0", ""))
+        heard = await voice.transcribe(audio, form["MediaContentType0"]) if audio else None
+        if not heard:
+            return NOT_HEARD
+        return f"🎤 «{heard}»\n\n" + await reply(form["From"], heard)
+    if not text.strip():
+        return "Я понимаю текст и голосовые сообщения. Напишите, что хочется поесть."
+    return await reply(form["From"], text)
+
+
+async def twilio_media(url: str) -> bytes | None:
+    if not re.match(r"https://api\.twilio\.com/", url):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
+            r = await c.get(url, auth=(os.environ["TWILIO_ACCOUNT_SID"], os.environ["TWILIO_AUTH_TOKEN"]))
+        r.raise_for_status()
+        return r.content if len(r.content) <= MAX_AUDIO else None
+    except (httpx.HTTPError, KeyError) as e:
+        log.warning("не скачал голосовое: %s", type(e).__name__)
+        return None
+
+
+async def twilio_send(form: dict):
+    """Отвечаем отдельным запросом: Twilio ждёт вебхук всего 15 секунд, а голос может занять больше."""
+    try:
+        answer = await twilio_answer(form)
+    except Exception:
+        log.exception("ошибка обработки сообщения")
+        answer = "Произошла ошибка, попробуйте ещё раз через минуту."
+    sid = os.environ["TWILIO_ACCOUNT_SID"]
+    async with httpx.AsyncClient(timeout=20) as c:
+        for part in split_message(answer):
+            r = await c.post(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
+                             auth=(sid, os.environ["TWILIO_AUTH_TOKEN"]),
+                             data={"From": form.get("To", os.getenv("TWILIO_WHATSAPP_FROM", "")), "To": form["From"], "Body": part})
+            if r.status_code >= 400:
+                log.error("Twilio не принял ответ: %s %s", r.status_code, r.text[:200])
+
+
+@app.post("/twilio")
+async def twilio(request: Request, tasks: BackgroundTasks):
+    token = os.getenv("TWILIO_AUTH_TOKEN")
+    if not token:
+        raise HTTPException(503, "WhatsApp не настроен")
+    form = {k: str(v) for k, v in (await request.form()).items()}
+    base = os.getenv("PUBLIC_URL", "").rstrip("/") or str(request.base_url).rstrip("/")
+    if not valid_signature(base + "/twilio", form, request.headers.get("X-Twilio-Signature", ""), token):
+        raise HTTPException(403, "Неверная подпись")
+    empty = Response("<Response/>", media_type="application/xml")
+    if not form.get("From") or not store.first_time(form.get("MessageSid") or secrets.token_hex(8)):
+        return empty
+    if os.getenv("TWILIO_ACCOUNT_SID"):
+        tasks.add_task(twilio_send, form)
+        return empty
+    parts = split_message(await twilio_answer(form))
+    return Response("<Response>" + "".join(f"<Message>{escape(x)}</Message>" for x in parts) + "</Response>", media_type="application/xml")
+
+
+# ------------------------------------------------------------------ панель ресторана
+basic = HTTPBasic()
+
+
+def manager(c: HTTPBasicCredentials = Depends(basic)):
+    pwd = os.getenv("PANEL_PASSWORD")
+    if not pwd:
+        raise HTTPException(503, "Задайте PANEL_PASSWORD")
+    ok = secrets.compare_digest(c.username.encode(), b"manager") & secrets.compare_digest(c.password.encode(), pwd.encode())
+    if not ok:
+        raise HTTPException(401, "Неверный логин или пароль", headers={"WWW-Authenticate": "Basic"})
+
+
+@app.get("/panel", dependencies=[Depends(manager)])
+def panel():
+    return FileResponse(STATIC / "panel.html")
+
+
+@app.get("/api/panel", dependencies=[Depends(manager)])
+def panel_data():
+    orders = store.orders()
+    for o in orders:
+        o["number"] = f"MK-{o['id']:04d}"
+        o["items"] = [{"restaurant": ITEMS[k].restaurant, "name": ITEMS[k].title, "portion": ITEMS[k].portion, "qty": q,
+                       "sum": ITEMS[k].price * q} for k, q in o.pop("cart").items()]
+        o["restaurants"] = list(dict.fromkeys(i["restaurant"] for i in o["items"]))
+    ev = store.events()
+    wishes = Counter()
+    for e in ev:
+        if e["kind"] == "search":
+            w = e.get("dish") or (CUISINE_NAME[e["cuisine"]][0] if e.get("cuisine") else None) or e.get("restaurant")
+            if w:
+                wishes[w] += 1
+    missed = Counter(e["text"].lower() for e in ev if e["kind"] == "not_found" and e.get("text"))
+    return {"orders": orders, "statuses": STATUSES, "popular": wishes.most_common(12), "not_found": missed.most_common(12),
+            "questions": [{"text": e["text"], "at": e["at"], "guest": e["guest"]} for e in ev if e["kind"] == "operator"][:20]}
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+@app.post("/api/panel/orders/{order_id}", dependencies=[Depends(manager)])
+def panel_status(order_id: int, body: StatusIn):
+    if body.status not in STATUSES or not store.set_status(order_id, body.status):
+        raise HTTPException(404, "Нет такого заказа или статуса")
+    return {"ok": True}

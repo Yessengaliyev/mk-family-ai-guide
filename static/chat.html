@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MK Family: гид по ресторанам</title>
+<style>
+:root{--bg:#f3efe8;--ink:#23201c;--bar:#1f4d3f;--me:#d8efd9;--it:#fff;--mut:#6d665d;--line:#ddd5c9}
+@media(prefers-color-scheme:dark){:root{--bg:#171513;--ink:#eee8df;--bar:#173a30;--me:#24483a;--it:#262320;--mut:#a59c90;--line:#3a352f}}
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+header{background:var(--bar);color:#fff;padding:12px 16px}header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
+#log{flex:1;overflow-y:auto;width:100%;max-width:760px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:85%;padding:9px 13px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:var(--me)}.it{align-self:flex-start;background:var(--it)}.wait{color:var(--mut)}
+#hints{display:flex;gap:8px;flex-wrap:wrap;max-width:760px;margin:0 auto;padding:0 16px 8px;width:100%}
+#hints button{border:1px solid var(--line);background:none;color:inherit;border-radius:8px;padding:7px 11px;font:14px system-ui;cursor:pointer}
+form{display:flex;gap:8px;padding:10px 16px 14px;max-width:760px;margin:0 auto;width:100%}
+input{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--it);color:inherit;font:16px system-ui}
+form button{border:0;border-radius:10px;padding:0 16px;min-height:46px;background:var(--bar);color:#fff;font:600 15px system-ui;cursor:pointer}
+#mic{background:none;border:1px solid var(--line);color:inherit}#mic.on{background:#b3372b;color:#fff}
+:focus-visible{outline:2px solid #3b8f74;outline-offset:2px}
+</style></head><body>
+<header><b>MK Family</b><span>Гид по 8 ресторанам Актобе. Прототип: оплата имитируется, адреса вымышленные</span></header>
+<main id="log" aria-live="polite"></main>
+<div id="hints"></div>
+<form id="f"><input id="t" maxlength="1000" autocomplete="off" aria-label="Сообщение" placeholder="Чего хочется?">
+<button type="button" id="mic" hidden>Голос</button><button>Отправить</button></form>
+<script>
+const $=i=>document.getElementById(i);let sid;
+try{sid=localStorage.sid}catch{}
+sid=sid||[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
+try{localStorage.sid=sid}catch{}
+function add(t,c){const d=document.createElement('div');d.className='m '+c;
+ t.split(/\*([^*\n]+)\*/).forEach((p,i)=>{if(i%2){const b=document.createElement('b');b.textContent=p;d.append(b)}else d.append(p)});
+ $('log').append(d);d.scrollIntoView({block:'end'});return d}
+async function call(url,opt){const w=add('Печатает…','it wait');try{const r=await fetch(url,opt);const j=await r.json();w.remove();
+ if(!r.ok)throw Error(r.status==429?'Слишком много сообщений, подождите минуту.':'Сервер не ответил, попробуйте ещё раз.');return j}
+ catch(e){w.remove();add(e.message&&!/fetch|JSON/i.test(e.message)?e.message:'Нет связи с сервером, попробуйте ещё раз.','it')}}
+async function send(t){t=t.trim();if(!t)return;$('hints').textContent='';add(t,'me');
+ const j=await call('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sid,text:t})});if(j)add(j.reply,'it')}
+$('f').onsubmit=e=>{e.preventDefault();send($('t').value);$('t').value=''};
+['Азиатское на двоих до 7 000 ₸','Что-нибудь до 5 000 ₸','Нас 5, хотим бешбармак','Маған екі адамға бірдеңе'].forEach(h=>{const b=document.createElement('button');b.type='button';b.textContent=h;b.onclick=()=>send(h);$('hints').append(b)});
+add('Здравствуйте! Напишите, чего хочется, на сколько человек и какой бюджет. Можно по-русски и қазақша.','it');
+let rec;fetch('/health').then(r=>r.json()).then(h=>{if(h.voice&&navigator.mediaDevices&&window.MediaRecorder)$('mic').hidden=false}).catch(()=>{});
+$('mic').onclick=async()=>{if(rec){rec.stop();return}
+ try{const s=await navigator.mediaDevices.getUserMedia({audio:true});const parts=[];rec=new MediaRecorder(s);
+ rec.ondataavailable=e=>parts.push(e.data);
+ rec.onstop=async()=>{const type=rec.mimeType;rec=null;$('mic').className='';$('mic').textContent='Голос';s.getTracks().forEach(x=>x.stop());
+  const fd=new FormData();fd.append('session',sid);fd.append('audio',new Blob(parts,{type}),'voice');
+  const j=await call('/api/voice',{method:'POST',body:fd});if(j){if(j.heard)add('🎤 '+j.heard,'me');add(j.reply,'it')}};
+ rec.start();$('mic').className='on';$('mic').textContent='Стоп'}catch{rec=null;add('Нет доступа к микрофону.','it')}};
+</script></body></html>

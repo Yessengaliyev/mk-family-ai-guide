@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MK Family: панель</title>
+<style>
+:root{--bg:#f6f4f0;--ink:#23201c;--card:#fff;--mut:#6d665d;--line:#ddd5c9;--acc:#1f6a54;--warn:#a3301f}
+@media(prefers-color-scheme:dark){:root{--bg:#171513;--ink:#eee8df;--card:#22201d;--mut:#a59c90;--line:#3a352f;--acc:#63b89c;--warn:#f08a78}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:20px 16px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:22px;margin:0;padding:20px 16px 0;max-width:1200px;margin:0 auto}h2{font-size:17px;margin:0 0 10px}
+.o{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.mut{color:var(--mut);font-size:14px}.warn{color:var(--warn);font-weight:600}
+table{width:100%;border-collapse:collapse;margin:8px 0}td{padding:4px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:inherit}
+section{margin-bottom:28px}
+</style></head><body><h1>Заказы MK Family</h1>
+<main><div id="orders"></div><aside><section><h2>Что ищут чаще</h2><table id="pop"></table></section>
+<section><h2>Искали, но не нашли</h2><table id="miss"></table></section><section><h2>Вопросы оператору</h2><div id="q"></div></section></aside></main>
+<script>
+const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const kzt=n=>n.toLocaleString('ru-RU')+' ₸',tm=s=>new Date(s).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const pay={kaspi:'Kaspi',card:'карта',cash:'наличные'};let last='';
+function rows(t,list){t.textContent='';if(!list.length)t.append(el('caption','Пока пусто','mut'));list.forEach(([a,b])=>{const r=t.insertRow();r.insertCell().textContent=a;r.insertCell().textContent=b})}
+async function load(){let raw;try{const r=await fetch('/api/panel');if(!r.ok)return;raw=await r.text()}catch{return}
+ if(raw===last||document.activeElement.tagName==='SELECT')return;last=raw;const d=JSON.parse(raw);
+ const box=$('orders');box.textContent='';if(!d.orders.length)box.append(el('p','Заказов пока нет. Они появятся здесь, как только гость подтвердит заказ в чате.','mut'));
+ for(const o of d.orders){const c=el('article',null,'o'),top=el('div',null,'top');top.append(el('b',o.number+', '+o.restaurants.join(' + ')));
+  const s=el('select');s.ariaLabel='Статус '+o.number;d.statuses.forEach(x=>{const p=el('option',x);p.selected=x===o.status;s.append(p)});
+  s.onchange=async()=>{const r=await fetch('/api/panel/orders/'+o.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s.value})});if(!r.ok)alert('Статус не сохранился');s.blur();last='';load()};
+  top.append(s);c.append(top,el('div','К '+tm(o.time)+', создан '+tm(o.at)+', гость '+o.guest+(o.people?', '+o.people+' чел.':''),'mut'));
+  const t=el('table');o.items.forEach(i=>{const r=t.insertRow();r.insertCell().textContent=i.name+(i.portion?' ('+i.portion+')':'')+(i.qty>1?' × '+i.qty:'')+(o.restaurants.length>1?', '+i.restaurant:'');r.insertCell().textContent=kzt(i.sum)});
+  const r=t.insertRow();r.insertCell().append(el('b','Итого за блюда'));r.insertCell().append(el('b',kzt(o.total)));c.append(t);
+  c.append(el('div',o.mode==='delivery'?'Доставка '+(o.zone==='city'?'по городу':'за город')+': '+o.address:'Самовывоз'+(o.branch?': '+o.branch:'')));
+  o.delivery.forEach(x=>c.append(el('div',x,'mut')));c.append(el('div','Оплата: '+pay[o.payment]+' (имитация)','mut'));
+  o.notes.forEach(x=>c.append(el('div',x,/АЛЛЕРГИЯ/.test(x)?'warn':'')));box.append(c)}
+ rows($('pop'),d.popular);rows($('miss'),d.not_found);
+ $('q').textContent='';if(!d.questions.length)$('q').append(el('p','Пока пусто','mut'));d.questions.forEach(x=>$('q').append(el('p',tm(x.at)+', гость '+x.guest+': '+x.text)))}
+load();setInterval(load,5000);
+</script></body></html>

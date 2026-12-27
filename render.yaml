@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: mk-family-ai-guide
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - {key: ANTHROPIC_API_KEY, sync: false}
+      - {key: ELEVENLABS_API_KEY, sync: false}
+      - {key: TWILIO_ACCOUNT_SID, sync: false}
+      - {key: TWILIO_AUTH_TOKEN, sync: false}
+      - {key: PUBLIC_URL, sync: false}
+      - {key: PANEL_PASSWORD, sync: false}
+      - {key: HASH_SALT, generateValue: true}
