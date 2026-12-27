@@ -206,6 +206,14 @@ def test_allergy_is_never_guaranteed():
     assert any("АЛЛЕРГИЯ" in n for n in c.order["notes"])
 
 
+def test_operator_is_not_promised_to_answer():
+    for text in ("позовите оператора", "у меня аллергия на орехи, хочу десерт на двоих", "операторды шақырыңызшы"):
+        c = Chat()
+        a = c(text)
+        assert any(e["kind"] == "operator" for e in c.events), text
+        assert not re.search("ответит в этом|дождитесь|жауабын күтіңіз|жауап береді", a)
+
+
 def test_restriction_after_choice_rebuilds_order():
     c = Chat()
     c("том-ям чикен")
