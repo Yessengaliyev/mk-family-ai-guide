@@ -1,8 +1,9 @@
 """Подбор ресторана и набора блюд. Все суммы считает этот код, а не языковая модель."""
+import re
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from .menu import COURIER_FROM, ITEMS, MISMATCH, RESTAURANTS, Item, of
+from .menu import COURIER_FROM, FISH, ITEMS, MISMATCH, RESTAURANTS, Item, of
 from .text import norm, same, stem, tokens
 
 _NOISE = set(tokens("хочу хотим можно мне нам нас есть еще пожалуйста порция порции дайте для или без который какой нибудь что керек маган бар"))
@@ -22,6 +23,8 @@ CUISINE_MAP = {
     "coffee": (["Traveler's Coffee", "NAN Cakes&Bakes"], ""),
     "breakfast": (["Traveler's Coffee", "NAN Cakes&Bakes", "Afsona Family"], ""),
     "dessert": (["NAN Cakes&Bakes", "Traveler's Coffee", "AFSONA"], ""),
+    "light": (["NAN Cakes&Bakes", "AFSONA", "Traveler's Coffee", "Wok Point", "Sarqyt"], "салат|суп|боул"),
+    "hot": (["AFSONA", "Wok Point", "Afsona Family", "Sarqyt"], "плов|лагман|казан|рамен|кеспе|бешбармак|куырдак"),
 }
 CUISINE_NAME = {
     "asian": ("азиатские блюда", "азия тағамдары"), "korean": ("корейские блюда", "корей тағамдары"),
@@ -30,6 +33,7 @@ CUISINE_NAME = {
     "european": ("европейские блюда", "еуропа тағамдары"), "georgian": ("грузинские блюда", "грузин тағамдары"),
     "fastfood": ("сытный фастфуд", "тойымды фастфуд"), "coffee": ("кофейня", "кофехана"),
     "breakfast": ("завтраки", "таңғы ас"), "dessert": ("десерты", "десерттер"),
+    "light": ("салаты и супы", "салаттар мен көжелер"), "hot": ("горячие сытные блюда", "ыстық тойымды тағамдар"),
 }
 SIGNATURE = {
     "Taksim Fast Food": "донер|дурум|кебаб|пиде", "Wok Point": "вок|рис|рамен|сомян|фунчоз", "Friday": "шницел|кебаб|ролл",
@@ -113,6 +117,8 @@ def main_roles(p: Prefs):
         return ("dessert",)
     if p.cuisine == "coffee":
         return ("drink",)
+    if p.cuisine == "light":
+        return ("salad", "soup")
     if p.vegetarian or p.exclude or p.allergies:
         return ("main", "breakfast", "soup")
     return ("main",)
@@ -147,7 +153,7 @@ def compose(restaurant: str, p: Prefs, avoid=()) -> dict | None:
         s += 0.7 if any(w in norm(i.name) for w in words.split("|") if w) else 0
         s += 0.25 if i.grams >= 350 else (-0.6 if 0 < i.grams < 230 and "main" in roles and i.role == "main" else 0)
         s -= 0.25 if "острым перцем" in i.spicy_note or "пикантн" in i.spicy_note else 0
-        s -= 0.8 if i.role == "soup" else 0
+        s -= 0.8 if i.role == "soup" and p.cuisine != "light" else 0
         s -= 1.5 if not i.known else 0
         return s
 
@@ -246,7 +252,7 @@ GROUPS = {
     "ча": lambda i: i.role == "drink" and "чай" in norm(i.name),
     "чай": lambda i: i.role == "drink" and "чай" in norm(i.name),
     "вод": lambda i: any(w in norm(i.name) for w in ("вода", "бонаква", "боржоми")),
-    "рыб": lambda i: i.role in ("main", "soup", "salad", "snack") and i.contains("рыба и морепродукты"),
+    "рыб": lambda i: i.role in ("main", "soup", "salad", "snack") and bool(re.search(FISH, i.text.replace("том-ям", ""))),
     "торт": lambda i: "торт" in norm(i.name),
     "шаурм": lambda i: any(w in norm(i.name) for w in ("донер", "дурум")),
     "шаверм": lambda i: any(w in norm(i.name) for w in ("донер", "дурум")),
@@ -302,6 +308,8 @@ def search(text: str, restaurant: str | None, p: Prefs) -> Found:
         return out
 
     exact, heads = dedupe(exact), dedupe(heads)
+    if head == "рыб":       # сначала настоящие рыбные блюда, потом роллы и салаты
+        exact.sort(key=lambda i: (i.role != "main" or i.category in ("Роллы", "Японская кухня"), not re.search(r"рыб|лосос|семг|сазан|осетр|судак|форел", norm(i.name))))
     here = [i for i in exact if not restaurant or i.restaurant == restaurant]
     elsewhere = [i for i in exact if restaurant and i.restaurant != restaurant]
     partial = [i for i in heads if i not in exact]
@@ -327,6 +335,25 @@ def cover(items: list, n: int) -> dict:
                 c[i.id] = c.get(i.id, 0) + 1
                 best[k] = (cost, c)
     return best[n][1]
+
+
+def cheaper(cart: dict, p: Prefs, can_serve) -> dict | None:
+    """Набор на тех же гостей заметно дешевле текущего."""
+    now, n = total(cart), p.people or 1
+    if len(cart) == 1:      # просили конкретное блюдо: ищем такое же, но дешевле
+        cur = ITEMS[next(iter(cart))]
+        if family(cur) != cur.id:
+            same_kind = [i for i in ITEMS.values() if family(i) == family(cur) and i.role == cur.role and i.price < cur.price
+                         and i.serves >= cur.serves and allowed(i, p) and i.id not in MISMATCH and can_serve(i.restaurant)]
+            if same_kind:
+                return {min(same_kind, key=lambda i: i.price).id: cart[cur.id]}
+    for part in (0.9, 0.8, 0.65, 0.5):
+        q = Prefs(**{**p.__dict__, "budget": int(now * part), "people": n})
+        for r in candidates(q):
+            if can_serve(r) and (c := compose(r, q)):
+                return c
+    low = cheapest(p, [r for r in RESTAURANTS if can_serve(r)])
+    return low if low and total(low) < now else None
 
 
 # ------------------------------------------------------------------ допродажа

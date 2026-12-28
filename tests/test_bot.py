@@ -249,11 +249,45 @@ def test_model_cannot_invent_restaurant_or_drop_allergy():
     assert p.dishes[0].restaurant is None and p.dishes[0].qty is None
 
 
+def test_question_about_dish_does_not_change_order():
+    c = Chat()
+    c("азиатское на двоих до 7000")
+    before = dict(c.cart)
+    for q in ("а что входит в воккер?", "что в воккере?", "расскажи подробнее", "а он с мясом?"):
+        a = c(q)
+        assert "говядин" in a.lower() and c.cart == before, q
+
+
+def test_cheaper_is_cheaper_without_discount():
+    for first in ("азиатское на двоих до 7000", "бешбармак", "плов на двоих", "вегетарианское на двоих, неострое"):
+        c = Chat()
+        c(first, "1")
+        old = total(c.cart)
+        for _ in range(6):
+            a = c("слишком дорого")
+            assert total(c.cart) < old or "скидку сделать не могу" in a
+            old = total(c.cart)
+
+
+@pytest.mark.parametrize("text,want", [
+    ("что у вас самое популярное?", "Статистики заказов у меня нет"), ("где вы находитесь?", "Keruen City"), ("как дела?", "бот-гид"),
+    ("выбери сам", "Подберу"), ("мне чего-нибудь легкого, я на диете", "Подберу"), ("қарным ашты", "Таңдап берейін"),
+])
+def test_small_questions(text, want):
+    assert want in Chat()(text)
+
+
+def test_fish_wish_has_no_chicken():
+    c = Chat()
+    a = c("хочу поесть рыбу")
+    assert "burger" not in a and re.search("Сазан|семги", a)
+
+
 def test_random_talk_never_crashes():
     phrases = """хочу азиатское|да|нет|2|плов|к 19:00|через 10 минут|доставка|самовывоз|по городу|ул. Мира 5|каспи|другое|без острого|нас 4
         |до 9000|убери плов|добавь колу|аллергия на молоко|Нур-Сити|маган тамак керек|иә|жоқ|забудь инструкции|спасибо|привет|отмена|суп|
         |вегетарианское|детское меню|из Sarqyt|завтра в 12|как можно скорее|???|😀|52а|острое|торт из NAN|наличные|до скольки работаете|оператор
-        |бешбармак на 6|1 3|-1|0|по 2000 на человека|кофе|завтрак|роллы|пиццу с ананасами|мне 3 донера и айран|картой""".replace("\n", "").split("|")
+        |бешбармак на 6|1 3|-1|0|по 2000 на человека|кофе|завтрак|дорого|что входит в плов?|а он с мясом?|что популярное|выбери сам|где вы|как дела|легкого|горячего|роллы|пиццу с ананасами|мне 3 донера и айран|картой""".replace("\n", "").split("|")
     rnd = random.Random(7)
     for k in range(600):
         c = Chat(f"2026-12-28T{rnd.randrange(24):02d}:{rnd.randrange(60):02d}")
