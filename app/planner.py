@@ -268,7 +268,7 @@ class Found:
 GROUPS = {
     "суп": lambda i: i.role == "soup", "салат": lambda i: i.role == "salad", "десерт": lambda i: i.role == "dessert",
     "напиток": lambda i: i.role == "drink",
-    "коф": lambda i: any(w in i.toks for w in tokens("капучино латте американо раф эспрессо")),
+    "коф": lambda i: i.role == "drink" and any(w in i.toks for w in tokens("капучино латте американо раф эспрессо")),
     "ча": lambda i: i.role == "drink" and "чай" in norm(i.name),
     "чай": lambda i: i.role == "drink" and "чай" in norm(i.name),
     "вод": lambda i: any(w in norm(i.name) for w in ("вода", "бонаква", "боржоми")),
@@ -299,6 +299,8 @@ def search(text: str, restaurant: str | None, p: Prefs) -> Found:
     if not q:
         return Found([], [], [], "", [])
     scope = list(ITEMS.values())
+    if re.search(r"\bамерикано\b", norm(text)):      # кофе, а не «Американ боул» и «Тост американский»
+        scope = [i for i in scope if i.role == "drink"]
     head = q[0]
     # «фисташковая пахлава», «куриный суп»: основным считаем слово-блюдо
     for t in q:

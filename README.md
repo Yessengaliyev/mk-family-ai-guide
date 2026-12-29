@@ -128,4 +128,4 @@ pytest -q
 
 ## Источники
 
-Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Рисунки еды: Microsoft Fluent Emoji (MIT), шрифт Onest (OFL), это не фото блюд ресторанов. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, 360dialog Sandbox, Twilio Sandbox for WhatsApp.
+Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Рисунки еды: Microsoft Fluent Emoji (MIT), шрифт Onest (OFL), это не фото блюд ресторанов. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Gemini API, Claude API, ElevenLabs Scribe, WhatsApp Cloud API, 360dialog Sandbox, Twilio Sandbox for WhatsApp.

@@ -258,6 +258,7 @@ def test_question_about_dish_does_not_change_order():
     for q in ("а что входит в воккер?", "что в воккере?", "расскажи подробнее", "а он с мясом?"):
         a = c(q)
         assert "говядин" in a.lower() and c.cart == before, q
+    assert "Калорийность в меню не указана" in c("сколько в нем калорий?") and c.cart == before
 
 
 def test_cheaper_is_cheaper_without_discount():
@@ -277,12 +278,25 @@ def test_cheaper_is_cheaper_without_discount():
 ])
 def test_small_questions(text, want):
     assert want in Chat()(text)
+    for q in ("как можно оплатить?", "можно оплатить наличными?"):
+        assert "Kaspi, картой или наличными" in Chat()(q)
+    for q in ("доставка в Нур-Сити сколько стоит?", "сколько стоит доставка в Нур-Сити?"):
+        assert "от 15 000 ₸" in Chat()(q)
 
 
 def test_fish_wish_has_no_chicken():
     c = Chat()
     a = c("хочу поесть рыбу")
     assert "burger" not in a and re.search("Сазан|семги", a)
+    # кофе значит напиток, а не «Американ боул»
+    for q in ("кофе", "кофе и десерт", "бургер и кофе", "американо"):
+        c = Chat()
+        c(q, "1", "1")
+        assert not re.search("Американ боул|Тост", c.last) and any(ITEMS[k].role == "drink" for k in c.cart), q
+    # названное вместе с другим блюдом не теряется
+    for q, want in (("хочу суши и пиццу", ["роллы", "пиццу"]), ("пицца и десерт на двоих", ["пицца", "десерт"]), ("роллы и чай", ["роллы", "чай"])):
+        assert [d.text for d in parse(q).dishes] == want, q
+    assert parse("роллы на двоих").cuisine == "japanese" and [d.text for d in parse("роллы филадельфия").dishes] == ["филадельфия"]
 
 
 def test_random_talk_never_crashes():
@@ -362,6 +376,7 @@ def test_language_follows_guest():
     for m in ("начать заново", "пицца с ананасами", "нет", "накорми троих на 500 ₸"):
         assert not kk(c(m)), c.last
     assert kk(c("қазақша сөйле")) and kk(c("жарайды"))
+    assert not kk(Chat()("бизнес ланч есть?")) and kk(Chat()("бізге палау керек"))
 
 
 def test_glued_question_particle_is_not_a_dish():
