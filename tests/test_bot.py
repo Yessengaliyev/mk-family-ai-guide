@@ -486,3 +486,48 @@ def test_gemini_only_when_rules_fail(monkeypatch):
     assert len(calls) == 2 and "701" not in calls[-1].content.decode() and "$ref" not in calls[-1].content.decode()
     b = Bot(new_state(), datetime.fromisoformat(DAY))
     assert b.handle("меня сегодня уволили", p).startswith("Держитесь")
+
+
+# ------------------------------------------------------------ аллергия без названия продукта
+NOW = datetime(2026, 12, 29, 15, 7)
+
+
+@pytest.mark.parametrize("first, answer, found", [
+    ("у меня аллергия", "на грибы", ["грибы"]), ("у ребёнка аллергия", "Орехи", ["орехи"]), ("менде аллергия бар", "жаңғаққа", ["орехи"]),
+    ("Хочу плов на двоих, у меня аллергия", "орехи и мёд", ["орехи", "мед"]), ("у меня аллергия", "на клубнику, нас двое, самовывоз", ["клубнику"]),
+    ("у меня аллергия", "молоко, яйца", ["молочное", "яйца"])])
+def test_asks_what_the_allergy_is(first, answer, found):
+    s = new_state()
+    ask = Bot(s, NOW).handle(first)
+    assert "На что аллергия" in ask or "Неге аллергия" in ask
+    b = Bot(s, NOW)
+    b.handle(answer)
+    assert b.prefs.allergies == found                       # это запрет, а не заказ грибов
+    assert s["stage"] != "choose" and all(not ITEMS[k].contains(a) for k in s["cart"] for a in found)
+    assert any(e["kind"] == "operator" and answer in e["text"] for e in b.events)      # оператор видит, на что именно
+
+
+def test_allergy_question_does_not_lose_the_order():
+    s = new_state()
+    for m in ("пицца на двоих", "да", "нет", "самовывоз в 20:00 каспи"):
+        last = Bot(s, NOW).handle(m)
+    cart = dict(s["cart"])
+    Bot(s, NOW).handle("у меня аллергия")
+    assert "не сказали, на что" in Bot(s, NOW).handle("не знаю") and s["cart"] == cart
+    Bot(s, NOW).handle("на грибы")
+    b = Bot(s, NOW)
+    b.handle("да")
+    assert [e["notes"] for e in b.events if e["kind"] == "order"][0][0].startswith("АЛЛЕРГИЯ: грибы")
+
+
+@pytest.mark.parametrize("text", ["аллергии нет", "нет аллергии", "аллергия жоқ", "без аллергии"])
+def test_no_allergy_is_not_an_allergy(text):
+    s = new_state()
+    Bot(s, NOW).handle("у меня аллергия")
+    a = Bot(s, NOW).handle(text)
+    assert not s["prefs"]["allergies"] and ("аллергии нет" in a or "аллергия жоқ" in a)
+
+
+def test_second_allergen_is_not_lost():
+    assert parse("аллергия на мёд и орехи").allergies == ["орехи", "мед"]
+    assert parse("аллергия на орехи и хочу плов").allergies == ["орехи"]

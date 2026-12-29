@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from . import planner, schedule
 from .menu import COURIER_FROM, FREE_FROM, ITEMS, MISMATCH, RESTAURANTS
-from .nlu import Dish, Parsed, _clean_address, clean, parse, unknown_wish
+from .nlu import NO_ALLERGY, NOT_SAID, Dish, Parsed, _clean_address, allergens, clean, known_allergens, parse, unknown_wish
 from .planner import CUISINE_KK, CUISINE_MAP, CUISINE_NAME, Prefs, by_restaurant, total
 from .text import money, norm
 
@@ -31,6 +31,7 @@ class Bot:
 
     def __init__(self, state: dict, now: datetime):
         self.s, self.now, self.events = state, now, []
+        self.raw = self.note = ""       # note: как записать сообщение для оператора, если одной фразы гостя мало
 
     # ------------------------------------------------------------ мелочи
     def t(self, ru: str, kk: str) -> str:
@@ -75,7 +76,10 @@ class Bot:
             if served:
                 out.append(self.t(f"⚠️ {', '.join(served)}: блюдо неострое, но к нему подают острый перец или вкус пикантный. Попрошу оператора учесть.",
                                   f"⚠️ {', '.join(served)}: ащы емес, бірақ қасына ащы бұрыш берілуі мүмкін. Операторға ескертемін."))
-        if p.allergies:
+        if p.allergies == [NOT_SAID]:
+            out.append(self.t("⚠️ Вы написали про аллергию, но не сказали, на что. Напишите продукт, и я уберу блюда с ним. Для оператора я это записал.",
+                              "⚠️ Аллергия туралы жаздыңыз, бірақ неге екенін айтпадыңыз. Өнімді жазыңыз, ондай тағамды алып тастаймын. Оператор үшін жазып қойдым."))
+        elif p.allergies:
             names = ", ".join(self.ing(a) for a in p.allergies)
             out.append(self.t(f"⚠️ Аллергия ({names}): в описании этого нет, но полного состава у меня нет, гарантировать не могу. Записал это для оператора. До еды обязательно уточните состав в самом ресторане.",
                               f"⚠️ Аллергия ({names}): сипаттамада жоқ, бірақ толық құрамын білмеймін, кепілдік бере алмаймын. Оператор үшін жазып қойдым. Тамақтанар алдында құрамын мейрамхананың өзінен міндетті түрде нақтылаңыз."))
@@ -98,6 +102,12 @@ class Bot:
         if p.fixed and s["stage"] == "details" and s["cart"] and self.missing() == "address":
             p = parse(raw, spell=False)     # в адресе опечаток не ищем
         self.raw = raw
+        first = s.pop("ask_allergy", None)      # прошлым сообщением спросили, на что аллергия
+        if first is not None or NOT_SAID in self.prefs.allergies and re.match(r"на \w", norm(raw)) and known_allergens(raw):
+            p = self.allergy_answer(p, first)
+        if re.search(NO_ALLERGY, norm(raw)) and self.blank(p):
+            busy = s["stage"] in ("choose", "proposed", "upsell", "details", "confirm")
+            return self.t("Понял, аллергии нет. ", "Түсіндім, аллергия жоқ. ") + (self.next_question() if busy else self.ask_basics())
         if not raw:
             return self.t("Напишите, что хочется поесть, и я подберу ресторан.", "Не жегіңіз келетінін жазыңыз, мейрамхана таңдап беремін.")
         if s["stage"] == "done" and not (p.yes or p.no or p.thanks):
@@ -126,12 +136,43 @@ class Bot:
             self.log("operator", text=raw)
             return self.t("Записал ваш вопрос для оператора. Это прототип, ответить в этом чате оператор пока не может. Могу продолжить подбор.",
                           "Сұрағыңызды оператор үшін жазып қойдым. Бұл прототип, оператор әзірге осы чатта жауап бере алмайды. Таңдауды жалғастыра аламын.")
+        if p.allergies == [NOT_SAID] and self.prefs.allergies == [NOT_SAID] and first is None:
+            s["ask_allergy"] = raw      # сначала узнаём продукт, потом отвечаем на само сообщение
+            return self.t("Хорошо, что сказали. На что аллергия? Например: орехи, молочное, яйца, рыба. Можно назвать несколько.",
+                          "Айтқаныңыз жақсы болды. Неге аллергия бар? Мысалы: жаңғақ, сүт, жұмыртқа, балық. Бірнешеуін жазуға болады.")
         self.swap_out(p)
         info = self.chat(p)
         if not info and p.say and self.idle(p):
             busy = s["stage"] in ("choose", "proposed", "upsell", "details", "confirm")
             return p.say + " " + (self.next_question() if busy else self.ask_basics())
         return self.understood(p) + (info or self.info(p) or self.route(p))
+
+    def allergy_answer(self, p: Parsed, first: str | None) -> Parsed:
+        """«На грибы» после «на что аллергия?»: это запрет, а не заказ грибов. Возвращаемся к первому сообщению гостя."""
+        if p.cancel or p.operator or p.manipulation:
+            return p
+        if re.search(NO_ALLERGY, norm(self.raw)):
+            self.setp(allergies=[a for a in self.prefs.allergies if a != NOT_SAID])
+            return parse(re.sub(r"(?i)[^,.;!?]*(аллерг|непереносим)[^,.;!?]*", "", first)) if first else p
+        said = [a for a in p.allergies if a != NOT_SAID]
+        found = list(dict.fromkeys(known_allergens(self.raw) + (said or allergens(self.raw))))
+        if not found:       # «не знаю», «да»: продолжаем с оговоркой, новый запрос выполняем как обычно
+            return parse(first) if first and self.blank(p) else p
+        self.setp(allergies=[a for a in self.prefs.allergies if a != NOT_SAID])
+        out = parse(first or "у меня аллергия")
+        for f in ("people", "budget", "budget_per_person", "mode", "zone", "payment", "spicy"):     # «на грибы, нас двое, самовывоз»
+            if getattr(out, f) is None:
+                setattr(out, f, getattr(p, f))
+        out.allergies, out.lang = found, p.lang or out.lang
+        out.exclude = [x for x in out.exclude + p.exclude if x not in found]
+        if first:
+            self.note, self.raw = f"{first}: {self.raw}", first
+        return out
+
+    @staticmethod
+    def blank(p: Parsed) -> bool:
+        """Кроме «да», «нет» и болтовни в сообщении ничего нет."""
+        return not p.model_dump(exclude_defaults=True, exclude={"lang", "fixed", "fresh", "say", "smalltalk", "greeting", "yes", "no", "talk", "thanks"})
 
     def idle(self, p: Parsed) -> bool:
         """В сообщении нет ничего о заказе, и бот не ждёт свободного текста вроде адреса."""
@@ -261,7 +302,7 @@ class Bot:
         if s.get("per_person") and self.prefs.people:
             self.setp(budget=s["per_person"] * self.prefs.people)
         if set(p.allergies) - set(old.allergies):
-            self.log("operator", text=self.raw)     # вопрос об аллергии сразу виден в панели
+            self.log("operator", text=self.note or self.raw)     # вопрос об аллергии сразу виден в панели
         for f in ("exclude", "allergies"):
             self.setp(**{f: list(dict.fromkeys(getattr(old, f) + getattr(p, f)))})
         if p.vegetarian:
@@ -560,8 +601,8 @@ class Bot:
         if p.greeting or stage == "start":
             s["stage"] = "clarify"
             s["basics"] = 1
-            return self.t("Здравствуйте! 🙂 Я бот-гид MK Family, помогу выбрать еду в 8 ресторанах Актобе. Чего хочется и сколько вас? Можно просто: «плов на двоих до 8 000 ₸».",
-                          "Сәлеметсіз бе! 🙂 Мен MK Family бот-гидімін, Ақтөбедегі 8 мейрамханадан тамақ таңдауға көмектесемін. Не жегіңіз келеді, неше адамсыз? Жай ғана жазыңыз: «екі адамға палау, 8 000 ₸ дейін».")
+            return self.t("Здравствуйте! 🙂 Я бот-гид MK Family, помогу выбрать еду в 8 ресторанах Актобе. Чего хочется и сколько вас? Можно просто: «плов на двоих до 8 000 ₸». Если есть аллергия, напишите, на что.",
+                          "Сәлеметсіз бе! 🙂 Мен MK Family бот-гидімін, Ақтөбедегі 8 мейрамханадан тамақ таңдауға көмектесемін. Не жегіңіз келеді, неше адамсыз? Жай ғана жазыңыз: «екі адамға палау, 8 000 ₸ дейін». Аллергия болса, неге екенін жазыңыз.")
         return self.ask_basics()
 
     def scale(self, n: int) -> str | None:
