@@ -139,6 +139,8 @@ async def understand(text: str, last_bot: str = "") -> Parsed:
 
 
 def _unclear(p: Parsed, text: str) -> bool:
+    if p.ask_pay:
+        return False
     known = p.model_dump(exclude_defaults=True, exclude={"lang", "fixed", "greeting", "fresh"})
     return not known and not p.greeting or bool(unknown_wish(text) and not p.dishes and not p.cuisine) or len(text.split()) >= 10
 
@@ -223,7 +225,7 @@ def merge(base: Parsed, ai: Parsed) -> Parsed:
     out.vegetarian = ai.vegetarian or base.vegetarian
     # отказ «не хочу плов» разбирают правила, модель могла принять его за заказ
     out.ask_menu, out.bye, out.switch, out.fixed = base.ask_menu, base.bye, base.switch, base.fixed
-    out.talk, out.swap, out.pair, out.enough = base.talk, base.swap, base.pair, base.enough
+    out.talk, out.swap, out.pair, out.enough, out.ask_pay = base.talk, base.swap, base.pair, base.enough, base.ask_pay
     if base.enough:
         out.no = out.other = False
     if base.talk == "wait":

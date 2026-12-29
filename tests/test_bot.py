@@ -280,6 +280,8 @@ def test_small_questions(text, want):
     assert want in Chat()(text)
     for q in ("как можно оплатить?", "можно оплатить наличными?"):
         assert "Kaspi, картой или наличными" in Chat()(q)
+    c = Chat()
+    assert "Плов" in c("плов на двоих, можно оплатить картой?") and c.s["order"]["payment"] == "card"
     for q in ("доставка в Нур-Сити сколько стоит?", "сколько стоит доставка в Нур-Сити?"):
         assert "от 15 000 ₸" in Chat()(q)
 
@@ -496,7 +498,9 @@ def test_gemini_only_when_rules_fail(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setattr(llm, "state", {"ready": False, "model": "", "error": "", "pause": 0.0})
     asyncio.run(llm.understand("плов на двоих"))
+    asyncio.run(llm.understand("можно оплатить наличными?"))
     assert not calls
+    assert llm.merge(parse("можно оплатить наличными?"), Parsed()).ask_pay
     p = asyncio.run(llm.understand("меня сегодня уволили, звоните +7 701 000 00 00"))
     assert len(calls) == 2 and "701" not in calls[-1].content.decode() and "$ref" not in calls[-1].content.decode()
     b = Bot(new_state(), datetime.fromisoformat(DAY))
