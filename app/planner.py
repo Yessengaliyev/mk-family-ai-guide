@@ -54,6 +54,8 @@ class Prefs:
     spicy: bool | None = None
     exclude: list = field(default_factory=list)
     allergies: list = field(default_factory=list)
+    avoid: list = field(default_factory=list)           # блюда, от которых гость отказался
+    avoid_restaurants: list = field(default_factory=list)
     vegetarian: bool = False
     kids: bool = False
 
@@ -62,7 +64,19 @@ class Prefs:
         return bool(self.exclude or self.allergies or self.vegetarian)
 
 
+# «Не хочу азиатское»: какие рестораны тогда не предлагать.
+CUISINE_HOME = {"asian": ["Wok Point"], "korean": ["Wok Point"], "japanese": ["Wok Point"], "kazakh": ["Sarqyt"],
+                "uzbek": ["AFSONA", "Afsona Family"], "turkish": ["Taksim Fast Food"], "fastfood": ["Taksim Fast Food", "Friday"],
+                "european": ["NAN Cakes&Bakes", "Traveler's Coffee"]}
+
+
+def refused(i: Item, avoid: list) -> bool:
+    return any(q and all(_hit(t, i) for t in q) for q in ([t for t in tokens(a) if len(t) >= 3] for a in avoid))
+
+
 def allowed(i: Item, p: Prefs) -> bool:
+    if i.restaurant in p.avoid_restaurants or p.avoid and refused(i, p.avoid):
+        return False
     if p.spicy is False and i.spicy:
         return False
     if p.vegetarian and not i.vegetarian:
@@ -80,6 +94,8 @@ def allowed(i: Item, p: Prefs) -> bool:
 def why_not(i: Item, p: Prefs) -> list[str]:
     """Чем блюдо не подходит под ограничения гостя."""
     r = []
+    if i.restaurant in p.avoid_restaurants or refused(i, p.avoid):
+        r.append("вы просили не предлагать")
     if p.spicy is False and i.spicy:
         r.append("острое")
     if p.vegetarian and not i.vegetarian:
@@ -207,6 +223,10 @@ def compose(restaurant: str, p: Prefs, avoid=()) -> dict | None:
 
 
 def candidates(p: Prefs) -> list[str]:
+    return [r for r in _candidates(p) if r not in p.avoid_restaurants]
+
+
+def _candidates(p: Prefs) -> list[str]:
     if p.restaurant:
         return [p.restaurant]
     if p.cuisine:

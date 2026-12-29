@@ -169,12 +169,57 @@ class Bot:
             self.setp(kids=True)
             if self.prefs.spicy is None:
                 self.setp(spicy=False)
+        self.update_refusals(p)
         o = s["order"]
         for f in ("mode", "zone", "address", "payment"):
             if getattr(p, f):
                 o[f] = getattr(p, f)
         if (p.zone or p.address) and not o["mode"]:
             o["mode"] = "delivery"
+
+    def update_refusals(self, p: Parsed):
+        """Помним, от чего гость отказался. Если он сам потом это попросит, отказ снимаем."""
+        s, old = self.s, self.prefs
+        if p.fresh and s["cart"] and (p.people or p.budget or p.budget_per_person):
+            s["dish"] = None        # «ужин на троих» после плова: это новый запрос
+            if not p.cuisine and not p.restaurant:
+                self.setp(cuisine=None, restaurant=None)
+        asked = {t for d in p.dishes for t in planner.tokens(d.text)}
+        avoid = [a for a in old.avoid if not any(planner.same(x, y) for x in planner.tokens(a) for y in asked)]
+        rests = [r for r in old.avoid_restaurants if r != p.restaurant and not (p.cuisine and r in CUISINE_MAP[p.cuisine][0])]
+        no_rests = p.avoid_restaurants + [r for c in p.avoid_cuisine for r in planner.CUISINE_HOME.get(c, [])]
+        self.setp(avoid=list(dict.fromkeys(avoid + p.avoid)), avoid_restaurants=list(dict.fromkeys(rests + no_rests)))
+        if self.prefs.cuisine in p.avoid_cuisine:
+            self.setp(cuisine=None)
+        if self.prefs.restaurant in no_rests:
+            self.setp(restaurant=None)
+        if p.avoid:
+            s["dish"] = None
+
+    def refusal(self, p: Parsed) -> str | None:
+        """«Не хочу плов»: убираем его и предлагаем другое. None, если дальше работает обычный маршрут."""
+        s, prefs = self.s, self.prefs
+        if s["stage"] == "upsell" and s["upsell"] and planner.refused(ITEMS[s["upsell"]], p.avoid):
+            p.no = True
+            return None
+        gone = [k for k in s["cart"] if ITEMS[k].restaurant in prefs.avoid_restaurants or planner.refused(ITEMS[k], p.avoid)]
+        for k in gone:
+            del s["cart"][k]
+        if s["stage"] == "choose":
+            s["options"], s["queue"] = [], []
+            s["stage"] = s.get("after") or "proposed"
+        if gone and s.get("auto") and s["stage"] == "proposed":
+            s["cart"] = {}          # набор собирали мы: соберём заново на всех гостей
+        if not s["cart"]:
+            s["stage"], s["upsell"] = "clarify", None
+        if p.dishes or p.cuisine or p.restaurant:
+            p.no = False
+            return None
+        names = [f"«{a}»" for a in p.avoid] + p.avoid_restaurants + [self.t(*CUISINE_NAME[c]) for c in p.avoid_cuisine]
+        lead = self.t(f"Хорошо, {', '.join(names)} не предлагаю. ", f"Жақсы, {', '.join(names)} ұсынбаймын. ")
+        if s["cart"]:
+            return lead + (self.after_change(None) if gone else self.next_question())
+        return lead + self.propose()
 
     # ------------------------------------------------------------ справочные вопросы
     def info(self, p: Parsed) -> str | None:
@@ -275,6 +320,10 @@ class Bot:
             if p.no or p.yes or p.thanks:
                 return self.t("Спасибо за заказ! Захотите ещё, просто напишите.", "Тапсырысыңызға рахмет! Тағы керек болса, жаза салыңыз.")
 
+        if p.avoid or p.avoid_cuisine or p.avoid_restaurants:
+            if answer := self.refusal(p):
+                return answer
+            stage = s["stage"]
         if stage == "choose" and (picked := self.pick_option()):
             return self.add_items(picked)
         if stage == "choose" and p.no and not p.dishes:
@@ -461,7 +510,7 @@ class Bot:
                               "Бұл шарттарға басқа нұсқа таппадым. Бюджетті, асхананы не шектеулерді өзгертуге болады.")
             return self.nothing_fits()
         r, cart = options[0]
-        s["cart"], s["stage"], s["upsell"] = cart, "proposed", None
+        s["cart"], s["stage"], s["upsell"], s["auto"] = cart, "proposed", None, True
         s["upsell_done"], s["dish"] = False, None
         s["shown"] = s["shown"] + list(cart)
         n = p.people
@@ -512,7 +561,7 @@ class Bot:
         i = ITEMS[k]
         n = p.people or 1
         r = i.restaurant
-        s["cart"], s["stage"], s["upsell_done"] = low, "proposed", False
+        s["cart"], s["stage"], s["upsell_done"], s["auto"] = low, "proposed", False, True
         s["shown"] = [k]
         self.log("not_found", text=self.t("бюджет ", "бюджет ") + f"{p.budget} ₸ / {n}")
         extra = ""
@@ -574,6 +623,7 @@ class Bot:
 
     def want_dishes(self, p: Parsed) -> str:
         s, prefs = self.s, self.prefs
+        s["auto"] = False
         cur = self.rests()[0] if s["cart"] else None
         adding = bool(s["cart"]) and (p.add or s["stage"] in ("upsell", "details", "confirm") or
                                       (s["stage"] == "proposed" and not (p.people or p.budget)))
@@ -594,12 +644,15 @@ class Bot:
                     f, scope = f2, None
             opts = f.exact
             if prefs.budget and opts and not adding:
-                cheap = [i for i in opts if i.price <= prefs.budget]
+                n = d.qty or 1
+                cheap = [i for i in opts if i.price * n <= prefs.budget]
+                if not cheap and prefs.people and prefs.people > 1 and not d.qty and opts[0].role in ("main", "platter") and len(p.dishes) == 1:
+                    cheap = opts        # на компанию: полную сумму и превышение покажет group_dish
                 if not cheap:
                     i = min(opts, key=lambda x: x.price)
                     s.update(cart={i.id: d.qty or 1}, stage="proposed", upsell_done=False)
-                    return self.t(f"За {money(prefs.budget)} не получится, цены беру из меню. {i.title} в {i.restaurant} стоит {money(i.price)}. Оформляем?",
-                                  f"{money(prefs.budget)} жетпейді, бағаны мәзірден аламын. {i.title} ({i.restaurant}) {money(i.price)} тұрады. Рәсімдейміз бе?")
+                    return self.t(f"За {money(prefs.budget)} не получится, цены беру из меню. {i.title}{f' × {n}' if n > 1 else ''} в {i.restaurant} стоит {money(i.price * n)}. Оформляем?",
+                                  f"{money(prefs.budget)} жетпейді, бағаны мәзірден аламын. {i.title}{f' × {n}' if n > 1 else ''} ({i.restaurant}) {money(i.price * n)} тұрады. Рәсімдейміз бе?")
                 opts = cheap
             if not opts:
                 why = self.not_here(d, rest, f)

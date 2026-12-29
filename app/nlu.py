@@ -53,6 +53,10 @@ class Parsed(BaseModel):
     spicy: Optional[bool] = Field(None, description="true: хочет острое, false: без острого")
     exclude: list[str] = Field(default_factory=list, description="Нежелательные ингредиенты")
     allergies: list[str] = Field(default_factory=list, description="Ингредиенты, на которые аллергия")
+    avoid: list[str] = Field(default_factory=list, description="Блюда, от которых гость отказался: «не хочу плов»")
+    avoid_cuisine: list[str] = Field(default_factory=list, description="Кухни, от которых гость отказался")
+    avoid_restaurants: list[str] = Field(default_factory=list, description="Рестораны, от которых гость отказался")
+    fresh: bool = Field(False, description="Начинает новый запрос: «ужин на троих»")
     vegetarian: bool = False
     kids: bool = False
     dishes: list[Dish] = Field(default_factory=list)
@@ -163,9 +167,55 @@ def is_food(tok: str) -> bool:
         tok in VOCAB or tok in EXTRA_FOOD or any(same(tok, v) for v in VOCAB if len(v) >= 5))
 
 
+_NOT = r"не (?:очень )?(?:хочу|хотим|хочется|надо|нужн\w*|буду|будем|ем|едим|люблю|любим)"
+_NEG_BEFORE = re.compile(r"\b(?:" + _NOT + r"|только не|кроме|надоел\w*|не)\s+([^,.;:!?|]{2,40})")
+_NEG_AFTER = re.compile(r"([^,.;:!?|]{2,40}?)\s+(?:" + _NOT + r"|надоел\w*|керек емес|керег[и]? жок|калама\w*|жегим келмей\w*|жемейм\w*)(?=\W|$)")
+_TURN = r"\b(?:а|но|лучше|хочу|хотим|дава\w*|дай\w*|можно|может|есть|покажи\w*|предложи\w*|на|до|за)\b"
+
+
+def _refusals(work: str, p: Parsed) -> str:
+    """«Не хочу плов», «плов не надо», «палау керек емес»: запоминаем отказ и убираем эти слова из заказа."""
+    def note(piece: str) -> bool:
+        found = False
+        for part in re.split(r"\bи\b|\bни\b|\bили\b|\bжане\b", piece):
+            words = re.findall(r"[a-zа-я0-9]+", part)
+            food = [w for w in words if w != "так" and is_food(stem(w))]
+            if rest := _find_restaurant(part):
+                p.avoid_restaurants += rest
+            elif food and re.fullmatch(r"мяс\w{0,3}", food[0]):
+                p.vegetarian = True
+            elif food and (ing := next((n for n, pat in EXCL_WORDS.items() if re.fullmatch(pat, food[0])), None)):
+                if ing not in p.exclude + p.allergies:
+                    p.exclude.append(ing)
+            elif food:
+                p.avoid.append(" ".join(words[words.index(food[0]):words.index(food[-1]) + 1]))
+            elif c := next((n for n, pat in CUISINES if re.search(r"\b(?:" + pat + ")", part)), None):
+                p.avoid_cuisine.append(c)
+            else:
+                continue
+            found = True
+        return found
+
+    def before(m):
+        full = m.group(1)
+        if m.group(0).lstrip().startswith("не " + full):       # просто «не плов»: смотрим одно слово
+            piece = full.split()[0]
+        else:
+            piece = re.split(_TURN, full)[0]
+        return " | " + full[len(piece):] if piece.strip() and note(piece) else m.group(0)
+
+    def after(m):
+        piece = re.split(_TURN, m.group(1))[-1]
+        return m.group(1)[:len(m.group(1)) - len(piece)] + " | " if piece.strip() and note(piece) else m.group(0)
+
+    return _NEG_AFTER.sub(after, _NEG_BEFORE.sub(before, work))
+
+
 def parse(raw: str) -> Parsed:
     p = Parsed()
     t = " " + re.sub(r"\s+", " ", norm(raw)).strip() + " "
+    t = re.sub(r"\bне(,? не)+\b", "не", t)      # «не не хочу»
+    t = re.sub(r"(?:не \w+ )?ничего,? кроме ", "хочу ", t)
     kk = len(re.findall(KK_WORDS, t)) + bool(re.search("[әғқңұүһі]", raw.lower())) * (0 if re.fullmatch(
         r"\W*(сәлем\w*|салем)\b.*", raw.lower()) else 1)
     ru = len(re.findall(r"\b(хочу|хотим|хочется|мне|нам|нас|можно|нужно|есть ли|сколько|привезите|доставк\w*|человек\w*|"
@@ -223,7 +273,7 @@ def parse(raw: str) -> Parsed:
     elif has(r"\bостр(ое|ого|ый|ая|ую|енько\w*|ые|ым)\b|поостр\w*|\bа[шщ]ы\b") and not has(r"остр\w* или"):
         p.spicy = True
     p.kids = bool(has(r"детск\w*|ребен\w*|для детей|с детьми|дет(и|ям)\b|балалар\w*|балага|малыш\w*"))
-    work = t
+    work = t if allergy else _refusals(t, p)
     work = re.sub(r"(?:\bбез|не ем|не едим|не люблю|исключ\w*|кроме|только не|не добавля\w*|аллерг\w*(?: на| к)?|непереносим\w*)\s+[^,.;!?|]{2,40}",
                   lambda m: " | " + (re.search(r"\b(?:из|в|и хочу|хочу|доставк\w*|на \d+|на двоих|до \d).*", m.group(0)) or [""])[0], work)
 
@@ -342,6 +392,8 @@ def parse(raw: str) -> Parsed:
 
     # --- блюда по частям сообщения ---
     p.dishes = _dishes(work, p)
+    p.fresh = not p.dishes and not p.add and bool(has(
+        r"\b(ужин\w*|поужинать|обед\w*|пообедать|перекус\w*|поесть|покушать|накорми\w*|(что|чего)\W?нибудь|бирдене\w*|кешки ас|туски ас)\b"))
     return p
 
 
@@ -381,7 +433,7 @@ def _dishes(work: str, p: Parsed) -> list[Dish]:
         words = re.findall(r"[a-zа-я0-9]+", part)
         keep, first, last = [], None, 0
         for i, w in enumerate(words):
-            if is_food(stem(w)):
+            if w != "так" and is_food(stem(w)):
                 if first is None:
                     first = i
                 last = i

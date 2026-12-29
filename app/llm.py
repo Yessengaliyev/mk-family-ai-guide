@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from .menu import RESTAURANTS
 from .nlu import INGREDIENTS, Cuisine, Dish, Parsed, parse
+from .text import tokens
 
 log = logging.getLogger("llm")
 
@@ -143,6 +144,14 @@ def merge(base: Parsed, ai: Parsed) -> Parsed:
     out.allergies = list(dict.fromkeys(ai.allergies + base.allergies))
     out.exclude = [x for x in dict.fromkeys(ai.exclude + base.exclude) if x not in out.allergies]
     out.vegetarian = ai.vegetarian or base.vegetarian
+    # отказ «не хочу плов» разбирают правила, модель могла принять его за заказ
+    out.avoid, out.avoid_cuisine, out.avoid_restaurants, out.fresh = base.avoid, base.avoid_cuisine, base.avoid_restaurants, base.fresh
+    refused = {t for a in base.avoid for t in tokens(a)}
+    out.dishes = [d for d in out.dishes if not refused or not set(tokens(d.text)) & refused]
+    if out.cuisine in base.avoid_cuisine:
+        out.cuisine = None
+    if out.restaurant in base.avoid_restaurants:
+        out.restaurant = None
     out.manipulation = ai.manipulation or base.manipulation
     if base.spicy is False:
         out.spicy = False

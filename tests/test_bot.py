@@ -303,3 +303,23 @@ def test_random_talk_never_crashes():
                 assert e["total"] == total(e["cart"]) and e["payment"] and e["time"]
                 assert schedule.feasible(list(planner.by_restaurant(e["cart"])), e["mode"], datetime.fromisoformat(e["time"]), c.now)
                 assert e["mode"] == "pickup" or (e["address"] and e["zone"])
+
+
+@pytest.mark.parametrize("no", ["не хочу плов", "Не не хочу плов", "плов не надо", "только не плов", "палау керек емес"])
+def test_refused_dish_is_not_offered(no):
+    c = Chat()
+    c("плов на двоих", no)
+    c("неострое")
+    assert c.cart and not any("плов" in norm(ITEMS[k].name) for k in c.cart)
+
+
+def test_refusal_with_replacement():
+    c = Chat()
+    c("плов на двоих", "не хочу плов, давай пиццу")
+    assert c.cart and all("пицц" in norm(ITEMS[k].name) for k in c.cart)
+
+
+def test_new_meal_request_forgets_old_dish():
+    c = Chat()
+    a = c("плов на двоих", "Ужин на троих за 2000тг")
+    assert "плов" not in norm(a) and "3 чел." in a and sum(c.cart.values()) == 3
