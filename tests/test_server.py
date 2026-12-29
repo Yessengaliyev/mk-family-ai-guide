@@ -1,7 +1,9 @@
+import asyncio
 import base64
 import hashlib
 import hmac
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -116,3 +118,21 @@ def test_meta_webhook(client, monkeypatch):
     assert push(secret=b"bad") == 403 and not sent
     assert push() == 200 and push() == 200 and push(phone_id="999", mid="m2") == 200
     assert len(sent) == 1 and sent[0][1]["to"] == "70000000000" and "Wok Point" in sent[0][1]["text"]["body"]
+
+
+def test_meta_kazakh_number_is_retried_with_eight(client, monkeypatch):
+    for k, v in {"META_TOKEN": "t", "META_PHONE_ID": "111", "META_APP_SECRET": "s", "META_VERIFY_TOKEN": "v"}.items():
+        monkeypatch.setenv(k, v)
+    tried = []
+
+    class Fake:
+        def __init__(self, **_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+        async def post(self, url, headers, json):
+            tried.append(json["to"])
+            ok = json["to"].startswith("78")
+            return httpx.Response(200 if ok else 400, json={} if ok else {"error": {"code": 131030}})
+    monkeypatch.setattr(main.httpx, "AsyncClient", Fake)
+    asyncio.run(main.meta_handle({"from": "77000000000", "id": "kz1", "type": "text", "text": {"body": "привет"}}))
+    assert tried == ["77000000000", "787000000000"]

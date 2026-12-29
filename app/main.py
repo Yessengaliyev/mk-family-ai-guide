@@ -239,6 +239,16 @@ async def meta_webhook(request: Request, tasks: BackgroundTasks):
     return {"ok": True}         # отвечаем сразу, иначе Meta пришлёт сообщение повторно
 
 
+NOT_IN_LIST = 131030        # «номера нет в списке получателей»
+
+
+async def meta_send(c: httpx.AsyncClient, to: str, text: str) -> tuple[httpx.Response, dict]:
+    r = await c.post(f"{GRAPH}/{os.environ['META_PHONE_ID']}/messages", headers=meta_auth(),
+                     json={"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": text}})
+    bad = r.status_code >= 400 and "json" in r.headers.get("content-type", "")
+    return r, (r.json().get("error", {}) if bad else {})
+
+
 async def meta_handle(m: dict):
     try:
         user = "whatsapp:+" + m["from"]
@@ -255,13 +265,15 @@ async def meta_handle(m: dict):
     except Exception:
         log.exception("ошибка обработки сообщения")
         answer = "Произошла ошибка, попробуйте ещё раз через минуту."
+    to = m["from"]
     try:
         async with httpx.AsyncClient(timeout=20) as c:
             for part in split_message(answer):
-                r = await c.post(f"{GRAPH}/{os.environ['META_PHONE_ID']}/messages", headers=meta_auth(),
-                                 json={"messaging_product": "whatsapp", "to": m["from"], "type": "text", "text": {"body": part}})
+                r, err = await meta_send(c, to, part)
+                if err.get("code") == NOT_IN_LIST and re.fullmatch(r"7\d{10}", to):
+                    to = "78" + to[1:]      # тестовый номер Meta хранит казахстанских получателей как 78…
+                    r, err = await meta_send(c, to, part)
                 if r.status_code >= 400:
-                    err = r.json().get("error", {}) if "json" in r.headers.get("content-type", "") else {}
                     log.error("Meta не приняла ответ: %s код %s %s", r.status_code, err.get("code"), err.get("message", "")[:200])
                     return
     except (httpx.HTTPError, ValueError) as e:
