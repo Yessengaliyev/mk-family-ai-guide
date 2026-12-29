@@ -61,6 +61,7 @@ class Parsed(BaseModel):
     bye: bool = False
     talk: Optional[Literal["speed", "taste", "enough", "sum", "wait", "emoji", "live"]] = Field(None, description="Живой вопрос по ходу разговора")
     swap: Optional[str] = Field(None, description="Что заменить: «замени лагман на плов»; «*» заменить всё")
+    say: Optional[str] = Field(None, description="Короткая живая реплика модели, прошедшая проверку: без цифр, блюд и обещаний")
     enough: bool = Field(False, description="Больше ничего не нужно, заказ собран")
     pair: bool = Field(False, description="Что взять к блюду")
     switch: Optional[Literal["ru", "kk"]] = Field(None, description="Просит говорить на этом языке")
@@ -247,6 +248,7 @@ def clean(raw: str, spell=True) -> tuple:
 
 
 def parse(raw: str, spell=True) -> Parsed:
+    raw = re.sub(r"(?:\+7|\b8)[\s(\-]*7\d\d[\s)\-]*\d{3}[\s\-]*\d\d[\s\-]*\d\d\b", " ", raw)     # телефон не бюджет
     p = Parsed()
     t, fixed = clean(raw, spell)
     p.fixed = list(fixed)

@@ -67,7 +67,7 @@ def test_model_answer_is_converted_and_checked(monkeypatch):
     schema = str(transform_schema(llm.Extract))
     assert "anyOf" not in schema        # объединения типов усложняют схему, API может её отклонить
     empty = dict(lang="ru", flags=[], restaurant="", cuisine="none", people=0, budget=0, budget_per_person=0, spicy="none", exclude=[], allergies=[],
-                 dishes=[], mode="none", zone="none", address="", payment="none", in_minutes=0, clock="")
+                 dishes=[], mode="none", zone="none", address="", payment="none", in_minutes=0, clock="", say="")
     out = llm.Extract(**{**empty, "people": 2, "restaurant": "KFC", "flags": ["kids"], "dishes": [{"text": "плов", "qty": 0, "restaurant": ""}]})
     answer = SimpleNamespace(stop_reason="end_turn", parsed_output=out)
 

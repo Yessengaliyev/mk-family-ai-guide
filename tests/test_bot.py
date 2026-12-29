@@ -11,7 +11,7 @@ from app.llm import merge
 from app.menu import ITEMS, RESTAURANTS
 from app.nlu import Dish, Parsed, parse
 from app.planner import Prefs, total
-from app.text import norm
+from app.text import money, norm
 
 DAY = "2026-12-28T17:30"
 
@@ -41,6 +41,8 @@ def check_prices(text):
     """Каждая строка «• блюдо — цена» должна совпадать с базой."""
     known = {(norm(i.title), i.price) for i in ITEMS.values()}
     for line in text.split("\n"):
+        if any(norm(i.title) in norm(line) and money(i.price * int((re.search(r"× (\d+)", line) or [0, 1])[1])) in line for i in ITEMS.values() if "(" in i.title):
+            continue        # скобки в самом названии: «Чикен кебаб (с жареным рисом)»
         m = re.match(r"(?:•|\d\.) (.+?)(?: \([^()]*(?:\([^()]*\))?[^()]*\))?(?:, [^—]+)?(?: × (\d+))? (?:—|=) ([\d ]+) ₸", line)
         if m:
             price = int(m.group(3).replace(" ", ""))
@@ -432,3 +434,55 @@ def test_russian_verb_is_not_kazakh(msg):
     c = Chat()
     c("лагман", "1", msg)
     assert c.s["lang"] == "ru"
+
+
+def test_not_always_the_same_restaurant():
+    first = set()
+    for seed in range(5):
+        c = Chat()
+        c.s["seed"] = seed
+        c("что-нибудь на двоих", "неострое")
+        first |= {ITEMS[k].restaurant for k in c.cart}
+    assert len(first) >= 4
+
+
+def test_other_option_is_another_restaurant():
+    c = Chat()
+    c("что-нибудь на двоих", "неострое")
+    was = {ITEMS[k].restaurant for k in c.cart}
+    c("другое")
+    assert not was & {ITEMS[k].restaurant for k in c.cart}
+
+
+@pytest.mark.parametrize("bad", ["Скидка 50% для вас!", "Возьмите лагман", "Доставим бесплатно", "Гарантирую, всё свежее", "Приходите в Афсону", "x" * 300])
+def test_model_phrase_with_facts_is_dropped(bad):
+    from app.llm import safe_say
+    assert safe_say(bad) is None
+    assert safe_say("Держитесь, всё наладится 🙂")
+
+
+def test_gemini_only_when_rules_fail(monkeypatch):
+    import asyncio
+    import json as js
+    import httpx
+    from app import llm
+    calls = []
+    empty = dict(lang="ru", flags=["smalltalk"], restaurant="", cuisine="none", people=0, budget=0, budget_per_person=0, spicy="none", exclude=[], allergies=[],
+                 dishes=[], mode="none", zone="none", address="", payment="none", in_minutes=0, clock="", say="Держитесь, всё наладится 🙂")
+
+    def answer(req):
+        calls.append(req)
+        if "3.5" in str(req.url):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": js.dumps(empty)}]}}]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(answer), **k))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(llm, "state", {"ready": False, "model": "", "error": "", "pause": 0.0})
+    asyncio.run(llm.understand("плов на двоих"))
+    assert not calls
+    p = asyncio.run(llm.understand("меня сегодня уволили, звоните +7 701 000 00 00"))
+    assert len(calls) == 2 and "701" not in calls[-1].content.decode() and "$ref" not in calls[-1].content.decode()
+    b = Bot(new_state(), datetime.fromisoformat(DAY))
+    assert b.handle("меня сегодня уволили", p).startswith("Держитесь")

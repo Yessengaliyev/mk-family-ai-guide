@@ -106,7 +106,7 @@ def privacy():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": meta_ready() or bool(os.getenv("TWILIO_AUTH_TOKEN") or os.getenv("D360_API_KEY"))}
+    return {"ok": True, "llm": llm.state["ready"], "voice": voice.enabled(), "whatsapp": meta_ready() or bool(os.getenv("TWILIO_AUTH_TOKEN") or os.getenv("D360_API_KEY"))}
 
 
 @app.post("/api/chat")
@@ -442,6 +442,12 @@ async def whatsapp_check(account_id: int):
             "привязка": await graph("GET", f"{account_id}/subscribed_apps"),
             "состояние": await graph("GET", os.getenv("META_PHONE_ID", "") + "?fields=health_status,status,account_mode"),
             "аккаунт": await graph("GET", f"{account_id}?fields=health_status,account_review_status,business_verification_status,country")}
+
+
+@app.get("/api/llm", dependencies=[Depends(manager)])
+def llm_status():
+    """Подключилась ли модель. Ключ не показываем."""
+    return {"provider": llm.provider(), "ready": llm.state["ready"], "model": llm.state["model"], "error": llm.state["error"]}
 
 
 @app.get("/api/d360", dependencies=[Depends(manager)])

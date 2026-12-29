@@ -66,7 +66,8 @@ uvicorn app.main:app --port 8000
 
 | Переменная | Зачем |
 |---|---|
-| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | понимание сложных фраз |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | понимание сложных фраз через Claude |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | то же через Gemini: модель вызывается, когда правила не поняли фразу |
 | `META_TOKEN`, `META_PHONE_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` | WhatsApp через Meta |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PUBLIC_URL` | WhatsApp через Twilio |
 | `D360_API_KEY` | WhatsApp через песочницу 360dialog |

@@ -1,8 +1,10 @@
 """Сценарий диалога: от первой фразы до заказа у оператора.
 
 Состояние гостя: обычный словарь, его хранит store.py. Тексты собираются из шаблонов,
-а блюда и цены подставляются из базы. Языковая модель гостю напрямую ничего не пишет.
+а блюда и цены подставляются из базы. От языковой модели гость видит только
+короткую реплику на болтовню, и лишь если в ней нет чисел, блюд и обещаний.
 """
+import random
 import re
 from datetime import datetime, timedelta
 
@@ -125,8 +127,17 @@ class Bot:
             return self.t("Записал ваш вопрос для оператора. Это прототип, ответить в этом чате оператор пока не может. Могу продолжить подбор.",
                           "Сұрағыңызды оператор үшін жазып қойдым. Бұл прототип, оператор әзірге осы чатта жауап бере алмайды. Таңдауды жалғастыра аламын.")
         self.swap_out(p)
-        info = self.chat(p) or self.info(p)
-        return self.understood(p) + (info or self.route(p))
+        info = self.chat(p)
+        if not info and p.say and self.idle(p):
+            busy = s["stage"] in ("choose", "proposed", "upsell", "details", "confirm")
+            return p.say + " " + (self.next_question() if busy else self.ask_basics())
+        return self.understood(p) + (info or self.info(p) or self.route(p))
+
+    def idle(self, p: Parsed) -> bool:
+        """В сообщении нет ничего о заказе, и бот не ждёт свободного текста вроде адреса."""
+        if self.s["stage"] == "details" and self.s["cart"] and self.missing() in ("address", "branch", "time"):
+            return False
+        return not p.model_dump(exclude_defaults=True, exclude={"lang", "fixed", "fresh", "say", "smalltalk", "greeting"})
 
     def swap_out(self, p: Parsed):
         """«Замени лагман на плов», «передумал, хочу пиццу»: старое убираем, новое возьмёт обычный маршрут."""
@@ -578,6 +589,18 @@ class Bot:
         return True
 
     # ------------------------------------------------------------ подбор набора
+    def fair_order(self, names: list, again: bool) -> list:
+        """Не советуем всем один и тот же ресторан: без пожеланий начинаем с разных, на «другое» показываем новый."""
+        s, p = self.s, self.prefs
+        if not p.restaurant and not p.cuisine and not p.kids and not p.vegetarian:
+            seed = s.setdefault("seed", random.randrange(1000))
+            k = seed % min(5, len(names)) if names else 0
+            names = names[k:] + names[:k]
+        if again and not p.restaurant:
+            seen = {ITEMS[k].restaurant for k in s["shown"]}
+            names = sorted(names, key=lambda r: r in seen)
+        return names
+
     def propose(self, again=False) -> str:
         s, p = self.s, self.prefs
         self.log("search", cuisine=p.cuisine, restaurant=p.restaurant, people=p.people, budget=p.budget)
@@ -608,7 +631,7 @@ class Bot:
         if not again:
             s["shown"] = []
         o = s["order"]
-        names = planner.candidates(p)
+        names = self.fair_order(planner.candidates(p), again)
         want = self.wanted_time()
         closed = []
         options = []
@@ -899,6 +922,11 @@ class Bot:
     def spread(self, opts: list) -> list:
         """До 5 вариантов: сначала открытые рестораны, без повторов одного и того же."""
         opts = sorted(opts, key=lambda i: bool(self.closed_mark(i.restaurant)))
+        turn, seen = [], {}
+        for i in opts:              # по очереди из каждого ресторана, а не пять блюд одного
+            seen[i.restaurant] = seen.get(i.restaurant, 0) + 1
+            turn.append((bool(self.closed_mark(i.restaurant)), seen[i.restaurant]))
+        opts = [o for _, o in sorted(zip(turn, opts), key=lambda x: x[0])]
         return sorted(opts[:5], key=lambda i: (bool(self.closed_mark(i.restaurant)), i.price))
 
     def not_here(self, d, rest, f) -> str:
