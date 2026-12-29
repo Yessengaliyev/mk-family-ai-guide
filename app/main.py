@@ -365,7 +365,9 @@ def panel_data():
 async def whatsapp_check(account_id: int):
     """Видит ли Meta наш номер и привязано ли приложение к аккаунту WhatsApp."""
     return {"счётчики": wa, "последняя ошибка": wa_error, "номер": await graph("GET", os.getenv("META_PHONE_ID", "")),
-            "привязка": await graph("GET", f"{account_id}/subscribed_apps")}
+            "привязка": await graph("GET", f"{account_id}/subscribed_apps"),
+            "состояние": await graph("GET", os.getenv("META_PHONE_ID", "") + "?fields=health_status,status,account_mode"),
+            "аккаунт": await graph("GET", f"{account_id}?fields=health_status,account_review_status,business_verification_status,country")}
 
 
 @app.post("/api/whatsapp/{account_id}", dependencies=[Depends(manager)])
