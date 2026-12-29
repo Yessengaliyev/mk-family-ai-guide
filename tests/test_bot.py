@@ -323,3 +323,31 @@ def test_new_meal_request_forgets_old_dish():
     c = Chat()
     a = c("плов на двоих", "Ужин на троих за 2000тг")
     assert "плов" not in norm(a) and "3 чел." in a and sum(c.cart.values()) == 3
+
+
+# ---------------------------------------------------------------- опечатки и казахский
+@pytest.mark.parametrize("text,want", [
+    ("дисерты", dict(cuisine="dessert")), ("десрты", dict(cuisine="dessert")), ("хочу азиацкое на дваих", dict(cuisine="asian", people=2)),
+    ("доствка", dict(mode="delivery")), ("самавывоз", dict(mode="pickup")), ("здраствуйте", dict(greeting=True)),
+    ("аллергия на арехи", dict(allergies=["орехи"])), ("тәтті бірдеңе", dict(cuisine="dessert", lang="kk")),
+    ("Сәлеметсіз бе", dict(vegetarian=False, lang="kk")), ("етсіз тамақ", dict(vegetarian=True)), ("салем", dict(lang="kk")),
+    ("менде жаңғаққа аллергия бар", dict(allergies=["орехи"], lang="kk")), ("бес мың теңгеге екеумізге", dict(budget=5000, people=2)),
+    ("привезите только через час", dict(fixed=[], dishes=[])), ("можно на казахском?", dict(switch="kk")),
+])
+def test_typos_and_kazakh(text, want):
+    p = parse(text)
+    for k, v in want.items():
+        assert getattr(p, k) == v, (k, p)
+
+
+@pytest.mark.parametrize("text,dish", [("пицу", "пицц"), ("плоф на двоих", "плов"), ("лагмн", "лагман"), ("бургир", "бургер"),
+                                       ("gkjd yf ldjb[", "плов"), ("екі адамға палау", "плов"), ("тауық еті бар ма", "куриц")])
+def test_typo_finds_dish(text, dish):
+    assert dish in parse(text).dishes[0].text
+
+
+def test_kazakh_order_from_start_to_end():
+    c = Chat()
+    for m in ("Сәлем", "екі адамға азиялық тамақ, 7000 теңгеге дейін", "жарайды", "жоқ", "өзім алып кетемін", "кешкі 8-ге", "қолма-қол", "иә"):
+        assert re.search("[әғқңөұүһі]", c(m)), c.last
+    assert c.order["payment"] == "cash" and c.order["mode"] == "pickup" and c.order["time"].endswith("20:00:00")

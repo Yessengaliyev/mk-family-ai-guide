@@ -145,6 +145,9 @@ def merge(base: Parsed, ai: Parsed) -> Parsed:
     out.exclude = [x for x in dict.fromkeys(ai.exclude + base.exclude) if x not in out.allergies]
     out.vegetarian = ai.vegetarian or base.vegetarian
     # отказ «не хочу плов» разбирают правила, модель могла принять его за заказ
+    out.ask_menu, out.bye, out.switch, out.fixed = base.ask_menu, base.bye, base.switch, base.fixed
+    if base.switch:
+        out.lang = base.switch
     out.avoid, out.avoid_cuisine, out.avoid_restaurants, out.fresh = base.avoid, base.avoid_cuisine, base.avoid_restaurants, base.fresh
     refused = {t for a in base.avoid for t in tokens(a)}
     out.dishes = [d for d in out.dishes if not refused or not set(tokens(d.text)) & refused]
