@@ -152,3 +152,33 @@ def test_guest_can_delete_data(client):
 def test_whatsapp_check_needs_password(client):
     assert client.get("/api/whatsapp/1").status_code == 401
     assert client.post("/api/whatsapp/1").status_code == 401
+
+
+def test_d360_sandbox(client, monkeypatch):
+    monkeypatch.setenv("D360_API_KEY", "k")
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "bot.example.com")
+    monkeypatch.delenv("PUBLIC_URL")
+    sent = []
+
+    class Fake:
+        def __init__(self, **_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+        async def post(self, url, headers, json):
+            assert headers == {"D360-API-KEY": "k"}
+            sent.append((url, json))
+            return httpx.Response(201)
+    monkeypatch.setattr(main.httpx, "AsyncClient", Fake)
+    asyncio.run(main.d360_register())
+    path = "/d360/" + main.d360_secret()
+    assert sent.pop() == (main.D360 + "/configs/webhook", {"url": "https://bot.example.com" + path})
+
+    def push(msg, where=path):
+        return client.post(where, json={"entry": [{"changes": [{"field": "messages", "value": {"messages": [msg]}}]}]}).status_code
+    text = {"type": "text", "text": {"body": "Азиатское на двоих до 7000"}}
+    assert push({"from": "70000000000", "id": "a", **text}, "/d360/wrong") == 403 and not sent
+    assert push({"from": "70000000000", "id": "a", **text}) == push({"from": "70000000000", "id": "a", **text}) == 200
+    assert len(sent) == 1 and sent[0][1]["to"] == "70000000000" and "Wok Point" in sent[0][1]["text"]["body"]
+    push({"from_user_id": "KZ.1", "id": "b", **text})
+    assert sent[1][1]["recipient"] == "KZ.1" and "to" not in sent[1][1]
+    assert client.get("/api/d360").status_code == 401

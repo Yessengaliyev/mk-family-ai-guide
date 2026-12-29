@@ -2,11 +2,11 @@
 
 Бот понимает обычные фразы на русском и казахском, подбирает ресторан и блюда из 8 ресторанов MK Family в Актобе, укладывается в бюджет и доводит заказ до оператора. Проект для QUATATHON, кейс 1.
 
-- WhatsApp: тестовый номер Meta (Cloud API), вебхук `/whatsapp`; есть и поддержка песочницы Twilio, вебхук `/twilio`
+- WhatsApp: песочница 360dialog; также поддерживаются тестовый номер Meta (`/whatsapp`) и песочница Twilio (`/twilio`)
 - Веб-чат с тем же ботом: `/`
 - Панель ресторана: `/panel`
 
-> **Живая ссылка: https://mk-family-ai-guide-production.up.railway.app**. Запасной адрес: https://mk-family-ai-guide.onrender.com (бесплатный сервер, первый ответ может идти около минуты). Видео появится здесь позже. Тестовый номер Meta отвечает только заранее добавленным номерам (до 5), поэтому проверить бота можно в веб-чате: это тот же бот.
+> **Живая ссылка: https://mk-family-ai-guide-production.up.railway.app**. Запасной адрес: https://mk-family-ai-guide.onrender.com (бесплатный сервер, первый ответ может идти около минуты). Видео появится здесь позже. Песочница WhatsApp отвечает только нашему номеру, поэтому проверить бота можно в веб-чате: логика та же.
 
 ## Что умеет
 
@@ -68,6 +68,7 @@ uvicorn app.main:app --port 8000
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | понимание сложных фраз |
 | `META_TOKEN`, `META_PHONE_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` | WhatsApp через Meta |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PUBLIC_URL` | WhatsApp через Twilio |
+| `D360_API_KEY` | WhatsApp через песочницу 360dialog |
 | `ELEVENLABS_API_KEY` | голосовые сообщения |
 | `PANEL_PASSWORD` | вход в панель |
 | `HASH_SALT` | любая длинная случайная строка для обезличивания гостей |
@@ -78,7 +79,16 @@ uvicorn app.main:app --port 8000
 
 1. На https://developers.facebook.com создайте приложение и добавьте WhatsApp. На странице API Setup добавьте свой номер в получатели.
 2. Впишите в `.env` или настройки хостинга: `META_PHONE_ID` (Phone number ID), `META_TOKEN` (временный действует сутки, для постоянной работы нужен токен System User), `META_APP_SECRET` (App settings → Basic) и `META_VERIFY_TOKEN` (придумайте сами).
-3. В настройках вебхука укажите `https://ВАШ_АДРЕС/whatsapp` и тот же `META_VERIFY_TOKEN`, затем подпишитесь на поле `messages`.
+3. В настройках вебхука укажите `https://ВАШ_АДРЕС/whatsapp` и тот же `META_VERIFY_TOKEN`, затем подпишитесь на поле `messages` и опубликуйте приложение.
+4. Meta может потребовать подтвердить компанию документами. Тогда используйте песочницу 360dialog.
+
+### WhatsApp через песочницу 360dialog
+
+Самый простой путь: компания и документы не нужны. 360dialog — официальный партнёр Meta. Песочница отвечает только на ваш номер и отправляет не больше 25 сообщений.
+
+1. Отправьте `START` на https://wa.me/551146733492?text=START, в ответ придёт ключ.
+2. Впишите его в `D360_API_KEY`. Адрес сервера берётся из `PUBLIC_URL`, на Railway и Render он определяется сам. Вебхук сервер зарегистрирует при запуске.
+3. Напишите боту на тот же номер.
 
 ### WhatsApp через песочницу Twilio
 
@@ -115,4 +125,4 @@ pytest -q
 
 ## Источники
 
-Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, Twilio Sandbox for WhatsApp.
+Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, 360dialog Sandbox, Twilio Sandbox for WhatsApp.

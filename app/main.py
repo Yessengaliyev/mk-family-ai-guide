@@ -45,9 +45,11 @@ async def lifespan(_):
     global store
     store = store or Store()
     warm = asyncio.create_task(llm.warm_up()) if llm.enabled() else None    # ссылка нужна, чтобы задачу не удалил сборщик мусора
+    hook = asyncio.create_task(d360_register()) if os.getenv("D360_API_KEY") else None
     yield
-    if warm:
-        warm.cancel()
+    for task in (warm, hook):
+        if task:
+            task.cancel()
 
 
 app = FastAPI(title="MK Family AI-гид", lifespan=lifespan)
@@ -104,7 +106,7 @@ def privacy():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": meta_ready() or bool(os.getenv("TWILIO_AUTH_TOKEN"))}
+    return {"ok": True, "llm": llm.enabled(), "voice": voice.enabled(), "whatsapp": meta_ready() or bool(os.getenv("TWILIO_AUTH_TOKEN") or os.getenv("D360_API_KEY"))}
 
 
 @app.post("/api/chat")
@@ -323,6 +325,78 @@ async def meta_media(media_id: str) -> bytes | None:
         return None
 
 
+# ------------------------------------------------------------------ WhatsApp (песочница 360dialog, официального партнёра Meta)
+D360 = "https://waba-sandbox.360dialog.io/v1"
+d360_stat = Counter()       # песочница даёт всего 25 ответов, поэтому считаем их
+
+
+def d360_auth() -> dict:
+    return {"D360-API-KEY": os.environ["D360_API_KEY"]}
+
+
+def d360_secret() -> str:
+    """Песочница не подписывает запросы, поэтому секрет стоит в самом адресе вебхука."""
+    return hmac.new(os.environ["D360_API_KEY"].encode(), b"webhook", hashlib.sha256).hexdigest()[:40]
+
+
+async def d360_register():
+    """При запуске сообщаем песочнице, куда присылать сообщения."""
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    base = (os.getenv("PUBLIC_URL") or (f"https://{domain}" if domain else "") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+    if not base:
+        d360_stat["нет публичного адреса"] += 1
+        return
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.post(f"{D360}/configs/webhook", headers=d360_auth(), json={"url": f"{base}/d360/{d360_secret()}"})
+        d360_stat[f"вебхук: ответ {r.status_code}"] += 1
+    except httpx.HTTPError as e:
+        d360_stat[f"вебхук: {type(e).__name__}"] += 1
+
+
+@app.post("/d360/{secret}")
+async def d360_webhook(secret: str, request: Request, tasks: BackgroundTasks):
+    if not os.getenv("D360_API_KEY") or not hmac.compare_digest(secret.encode(), d360_secret().encode()):
+        raise HTTPException(403, "Неверный адрес")
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        raise HTTPException(400, "Нужен JSON")
+    for entry in body.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            for st in value.get("statuses", []):
+                d360_stat["статус " + str(st.get("status"))] += 1
+            for m in value.get("messages", []):
+                if (m.get("from") or m.get("from_user_id")) and store.first_time(m["id"]):
+                    d360_stat["сообщений"] += 1
+                    tasks.add_task(d360_handle, m)
+    return {"ok": True}
+
+
+async def d360_handle(m: dict):
+    # номер телефона или, если гость его скрыл, код пользователя
+    to = {"to": m["from"]} if m.get("from") else {"recipient": m["from_user_id"]}
+    if m.get("type") != "text":
+        if m.get("type") in ("reaction", "system", "unsupported"):
+            return
+        answer = "Здесь я понимаю только текст. Напишите, что хочется поесть."
+    else:
+        try:
+            answer = await reply("whatsapp:+" + next(iter(to.values())), m["text"]["body"])
+        except Exception:
+            log.exception("ошибка обработки сообщения")
+            answer = "Произошла ошибка, попробуйте ещё раз через минуту."
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            for part in split_message(answer, 4000):
+                r = await c.post(f"{D360}/messages", headers=d360_auth(),
+                                 json={"messaging_product": "whatsapp", "recipient_type": "individual", **to, "type": "text", "text": {"body": part}})
+                d360_stat[f"ответ бота: {r.status_code}"] += 1
+    except httpx.HTTPError as e:
+        d360_stat[f"ответ бота: {type(e).__name__}"] += 1
+
+
 # ------------------------------------------------------------------ панель ресторана
 basic = HTTPBasic()
 
@@ -368,6 +442,11 @@ async def whatsapp_check(account_id: int):
             "привязка": await graph("GET", f"{account_id}/subscribed_apps"),
             "состояние": await graph("GET", os.getenv("META_PHONE_ID", "") + "?fields=health_status,status,account_mode"),
             "аккаунт": await graph("GET", f"{account_id}?fields=health_status,account_review_status,business_verification_status,country")}
+
+
+@app.get("/api/d360", dependencies=[Depends(manager)])
+def d360_check():
+    return d360_stat
 
 
 @app.post("/api/whatsapp/{account_id}", dependencies=[Depends(manager)])
