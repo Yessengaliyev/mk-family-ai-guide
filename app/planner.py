@@ -273,6 +273,7 @@ GROUPS = {
     "чай": lambda i: i.role == "drink" and "чай" in norm(i.name),
     "вод": lambda i: any(w in norm(i.name) for w in ("вода", "бонаква", "боржоми")),
     "рыб": lambda i: i.role in ("main", "soup", "salad", "snack") and bool(re.search(FISH, i.text.replace("том-ям", ""))),
+    "хлеб": lambda i: i.role == "bread",
     "торт": lambda i: "торт" in norm(i.name),
     "шаурм": lambda i: any(w in norm(i.name) for w in ("донер", "дурум")),
     "шаверм": lambda i: any(w in norm(i.name) for w in ("донер", "дурум")),

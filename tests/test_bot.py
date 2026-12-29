@@ -181,9 +181,9 @@ def test_suburb_threshold():
 def test_upsell_once_and_not_after_refusal():
     c = Chat()
     a = c("турецкое на двоих до 7000", "да")
-    assert a.startswith("Добавить")
+    assert a.startswith("К этому подойдёт")
     later = [c("нет"), c("самовывоз"), c("как можно скорее"), c("каспи")]
-    assert not any("Добавить" in x for x in later)
+    assert not any("Добавить" in x or "К этому подойдёт" in x for x in later)
 
 
 @pytest.mark.parametrize("msgs", [
@@ -194,7 +194,7 @@ def test_upsell_once_and_not_after_refusal():
 def test_upsell_always_offered(msgs):
     c = Chat()
     out = [c(m) for m in msgs]
-    assert sum("Добавить " in x and " за " in x for x in out) >= 1, out
+    assert sum("К этому подойдёт " in x for x in out) >= 1, out
 
 
 def test_allergy_is_never_guaranteed():
@@ -351,3 +351,84 @@ def test_kazakh_order_from_start_to_end():
     for m in ("Сәлем", "екі адамға азиялық тамақ, 7000 теңгеге дейін", "жарайды", "жоқ", "өзім алып кетемін", "кешкі 8-ге", "қолма-қол", "иә"):
         assert re.search("[әғқңөұүһі]", c(m)), c.last
     assert c.order["payment"] == "cash" and c.order["mode"] == "pickup" and c.order["time"].endswith("20:00:00")
+
+
+def test_language_follows_guest():
+    c = Chat()
+    kk = lambda a: bool(re.search("[әғқңөұүһі]", a))
+    assert kk(c("маган еки адамга ащы емес тамак керек"))
+    for m in ("начать заново", "пицца с ананасами", "нет", "накорми троих на 500 ₸"):
+        assert not kk(c(m)), c.last
+    assert kk(c("қазақша сөйле")) and kk(c("жарайды"))
+
+
+def test_glued_question_particle_is_not_a_dish():
+    """«Десерттер барма?» когда-то превращалось в «барни» и молча попадало в заказ."""
+    c = Chat()
+    c("лагман", "1")
+    cart = dict(c.s["cart"])
+    a = c("Десерттер барма?")
+    assert "барни" not in a.lower() and c.s["cart"] == cart and "1." in a
+
+
+@pytest.mark.parametrize("msg", ["чай барма", "нан барма", "сусын барма", "суп барма", "салаттар бар ма", "напитки есть?", "десерты есть?"])
+def test_question_shows_list_and_keeps_cart(msg):
+    c = Chat()
+    c("лагман", "1")
+    cart = dict(c.s["cart"])
+    assert "1." in c(msg) and c.s["cart"] == cart
+
+
+@pytest.mark.parametrize("msg", ["сколько ждать", "а это вкусно?", "сколько всего", "подожди", "👍", "ха ха", "ты живой человек?", "дәмді ме?", "барлығы қанша", "қайда"])
+def test_small_questions_are_understood(msg):
+    c = Chat()
+    c("лагман", "1")
+    a = c(msg)
+    assert "Не совсем понял" not in a and "Толық түсінбедім" not in a
+
+
+def test_swap_dish_and_change_people():
+    c = Chat()
+    c("лагман", "1")
+    assert "× 3" in c("ой нет, нас трое")
+    a = c("замени лагман на плов чайханский")
+    assert "Лагман" not in a and "Плов чайханский × 3" in a
+
+
+def test_allergy_while_choosing_filters_options():
+    c = Chat()
+    c("лагман")
+    a = c("у ребенка аллергия на яйца")
+    assert "аллерг" in a.lower() or "не подходит" in a
+    assert all("яйц" not in ITEMS[k].description.lower() for k, _ in c.s["options"])
+
+
+@pytest.mark.parametrize("msg", ["больше ничего не надо", "нет, это всё", "жоқ басқа ештеңе керек емес", "болды"])
+def test_nothing_else_keeps_order_and_moves_on(msg):
+    c = Chat()
+    c("лагман", "1")
+    cart = dict(c.s["cart"])
+    c(msg)
+    assert c.s["cart"] == cart and c.s["stage"] == "details"
+
+
+def test_time_is_not_an_address():
+    c = Chat()
+    c("плов на двоих", "да", "нет", "доставка по городу")
+    c("19:00")
+    assert not c.s["order"]["address"] and c.s["order"]["time"]
+    c("Тестовая 5, кв 3")
+    assert "Тестовая 5" in c.s["order"]["address"]
+
+
+def test_address_together_with_zone():
+    c = Chat()
+    c("плов на двоих", "да", "нет", "қала ішінде, Тестовая 5")
+    assert c.s["order"]["address"] == "Тестовая 5" and c.s["order"]["zone"] == "city"
+
+
+@pytest.mark.parametrize("msg", ["ладно, беру", "беру", "берём"])
+def test_russian_verb_is_not_kazakh(msg):
+    c = Chat()
+    c("лагман", "1", msg)
+    assert c.s["lang"] == "ru"

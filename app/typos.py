@@ -59,6 +59,11 @@ def _lexicon() -> dict:
 
 
 @lru_cache(1)
+def _common() -> frozenset:
+    return frozenset(w for w in WORDS if len(w) >= 4)
+
+
+@lru_cache(1)
 def _stems() -> frozenset:
     return frozenset(stem(w) for w in _lexicon())
 
@@ -119,8 +124,10 @@ def fix_word(w: str) -> str:
     for x in _lexicon():
         if abs(len(x) - len(w)) > 2 or _sub(w[0], x[0]) == 1 and w[1:2] != x[:1]:
             continue
-        c = distance(w, x, min(limit, cost))
-        if c < cost and c <= limit:
+        # редкое слово из меню («барни», «манго») подставляем, только если ошибка совсем мелкая
+        own = limit if x in _common() else 0.5 if len(w) >= 6 else -1
+        c = distance(w, x, min(own, cost))
+        if c < cost and c <= own:
             best, cost = x, c
     return best
 
@@ -137,6 +144,8 @@ def layout(text: str) -> str:
 def fix(t: str) -> tuple[str, list[str]]:
     """Нормализованный текст → исправленный текст и список исправленных слов."""
     changed = []
+    # вопросительную частицу часто пишут слитно: «барма», «керекпе», «болама»
+    t = re.sub(r"\b(бар|жок|керек|бола|болады|емес|мумкин|жете|жеткизе|ашык|ашы|халал|арзан|бересиз|дайын|тегин|осы|дурыс)(ма|ме|ба|бе|па|пе)\b", r"\1 \2", t)
 
     def one(m):
         w = m.group(0)

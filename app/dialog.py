@@ -103,8 +103,8 @@ class Bot:
             keep = {k: v for k, v in s["prefs"].items() if k in ("allergies", "vegetarian")}
             s.clear()
             s.update(new_state(), lang=lang, prefs=keep)
-        if s["stage"] == "details" and s["cart"] and self.missing() in ("zone", "address") and not p.address \
-                and any(c.isdigit() for c in raw) and not (p.manipulation or p.operator or p.cancel or p.add or p.remove):
+        if s["stage"] == "details" and s["cart"] and (self.missing() in ("zone", "address") or self.missing() == "mode" and p.mode != "pickup") and not p.address \
+                and self.has_house(raw) and not (p.manipulation or p.operator or p.cancel or p.add or p.remove):
             self.address_answer(p)
         self.update_prefs(p)
 
@@ -124,8 +124,84 @@ class Bot:
             self.log("operator", text=raw)
             return self.t("Записал ваш вопрос для оператора. Это прототип, ответить в этом чате оператор пока не может. Могу продолжить подбор.",
                           "Сұрағыңызды оператор үшін жазып қойдым. Бұл прототип, оператор әзірге осы чатта жауап бере алмайды. Таңдауды жалғастыра аламын.")
-        info = self.info(p)
+        self.swap_out(p)
+        info = self.chat(p) or self.info(p)
         return self.understood(p) + (info or self.route(p))
+
+    def swap_out(self, p: Parsed):
+        """«Замени лагман на плов», «передумал, хочу пиццу»: старое убираем, новое возьмёт обычный маршрут."""
+        s = self.s
+        if not p.swap or not p.dishes or not s["cart"]:
+            return
+        words = [p.swap]
+        gone = [k for k in s["cart"] if p.swap == "*" or planner.refused(ITEMS[k], words)]
+        if not gone:
+            return
+        qty = max(s["cart"][k] for k in gone)
+        for k in gone:
+            del s["cart"][k]
+        for d in p.dishes:
+            d.qty = d.qty or (qty if qty > 1 else None)
+        p.other = p.remove = p.no = False
+        s["dish"], s["upsell"], s["options"], s["queue"] = None, None, [], []
+        s["stage"] = "proposed" if s["cart"] else "clarify"
+        if s["cart"]:
+            p.add = True
+
+    def assume_people(self):
+        """Блюдо уже выбрано: не спрашиваем заново, сколько людей и любят ли острое."""
+        s = self.s
+        if s["cart"] and not self.prefs.people:
+            self.setp(people=max(1, max(q for q in s["cart"].values())))
+        if s["cart"]:
+            s["asked"] = list(dict.fromkeys(s["asked"] + ["people", "spicy"]))
+
+    def chat(self, p: Parsed) -> str | None:
+        """Короткие человеческие вопросы по ходу заказа."""
+        s, cart = self.s, self.s["cart"]
+        busy = bool(cart) and s["stage"] != "done" or s["stage"] == "choose"
+        tail = lambda: "\n" + self.next_question() if busy else ""
+        mains = [ITEMS[k] for k in cart if ITEMS[k].role not in ("drink", "bread", "side")] or [ITEMS[k] for k in cart]
+        if s["stage"] == "details" and self.missing() == "address" and any(c.isdigit() for c in self.raw):
+            return None
+        if p.talk == "live":
+            return self.t("Я бот, но стараюсь помогать по-человечески 🙂 Подбираю еду в ресторанах MK Family.",
+                          "Мен ботпын, бірақ адамша көмектесуге тырысамын 🙂 MK Family мейрамханаларынан тамақ таңдап беремін.") + (tail() or self.t(" Чего хочется?", " Не жегіңіз келеді?"))
+        if p.talk == "speed" and not p.dishes and not p.clock:
+            r = self.rests() or ["AFSONA"]
+            w = schedule.when_text(schedule.earliest(r, s["order"]["mode"] or "delivery", self.now), self.now, s["lang"])
+            return self.t(f"На приготовление и доставку нужно не меньше часа. Если закажете сейчас, самое раннее: {w}.",
+                          f"Дайындау мен жеткізуге кемінде бір сағат керек. Қазір тапсырыс берсеңіз, ең ертесі: {w}.") + tail()
+        if p.talk == "sum" and cart and not p.dishes:
+            return self.t("Сейчас в заказе:\n", "Қазір тапсырыста:\n") + self.lines(cart) + f"\n{self.t('Итого', 'Барлығы')} {money(total(cart))}." + tail()
+        if p.talk == "taste" and mains and not p.dishes:
+            i = mains[0]
+            about = i.description.strip().rstrip(".")
+            size = f"{i.portion}, " if i.portion else ""
+            lead = "" if "порц" in clean(self.raw)[0] else self.t("Отзывов у меня нет, поэтому приукрашивать не буду. ", "Пікірлер менде жоқ, сондықтан асырып айтпаймын. ")
+            return lead + self.t(f"{i.title}: {size}{about or 'описания в меню нет'}.", f"{i.title}: {size}{about or 'мәзірде сипаттамасы жоқ'}.") + tail()
+        if p.talk == "enough" and mains and not p.dishes:
+            have, need = sum(i.serves * cart[i.id] for i in mains), p.people or self.prefs.people or 1
+            if have >= need:
+                return self.t(f"В заказе порций на {have} чел., должно хватить.", f"Тапсырыста {have} адамға порция бар, жетуі керек.") + tail()
+            return self.t(f"Боюсь, маловато: сейчас порций на {have} чел., а вас {need}. Напишите «нас {need}», и я пересчитаю.",
+                          f"Аздау болар: қазір {have} адамға ғана, ал сіздер {need} адамсыз. «{need} адамбыз» деп жазыңыз, қайта есептеймін.")
+        if p.talk == "wait" and not (p.dishes or p.cuisine or p.people or p.budget):
+            return self.t("Конечно, не спешите 🙂 ", "Әрине, асықпаңыз 🙂 ") + (
+                self.t("Заказ я запомнил, напишите, когда решите.", "Тапсырысты есте сақтадым, шешкенде жазыңыз.") if cart else
+                self.t("Если трудно выбрать, напишите «выбери сам» и сколько вас.", "Таңдау қиын болса, «өзің таңда» деп, неше адам екеніңізді жазыңыз."))
+        if p.talk == "emoji":
+            return "🙂 " + (self.next_question() if busy else self.ask_basics())
+        if p.thanks and (p.no or "керек емес" in clean(self.raw)[0]) and s["stage"] in ("start", "clarify", "choose", "proposed", "details", "confirm") and not p.dishes:
+            s.update(cart={}, stage="clarify", dish=None, options=[], queue=[])
+            return self.t("Хорошо, не оформляю. Захотите поесть, пишите, я тут 🙂", "Жақсы, рәсімдемеймін. Тамақ керек болса, жазыңыз, мен осындамын 🙂")
+        if p.pair and cart and not p.no and s["stage"] in ("proposed", "details", "upsell") and all(self.in_cart(d.text) for d in p.dishes):
+            s["upsell_done"] = False
+            return self.offer_upsell()
+        return None
+
+    def in_cart(self, text: str) -> bool:
+        return any(planner.refused(ITEMS[k], [text]) or any(planner.same(t, x) for t in planner.tokens(text) for x in ITEMS[k].toks) for k in self.s["cart"])
 
     def understood(self, p: Parsed) -> str:
         """Исправили опечатку в названии еды: показываем, как поняли."""
@@ -133,6 +209,13 @@ class Bot:
                 "казах", "узбек", "восто", "турец", "европ", "грузи", "фастф", "сладк"))]
         names = ", ".join(f"«{w}»" for w in dict.fromkeys(food))
         return self.t(f"Понял, вы про {names}.\n", f"Түсіндім, {names}.\n") if food else ""
+
+    @staticmethod
+    def has_house(raw: str) -> bool:
+        """Есть улица с номером дома, а не только время («19:00») или число."""
+        t = re.sub(r"(?i)(?:\b(?:к|в|до|после|сағат|сагат|кешкі)\s+)?\d{1,2}[:.]\d\d|\b(?:к|в|сағат|сагат)\s+\d{1,2}\b(?:[- ]?(?:ге|ға|де|да|часам|часов|вечера))?|\d+\s*(?:₸|тг|тенге|теңге|часов|вечера|чел\w*|адам\w*)", " ", raw)
+        t = re.sub(r"(?i)по городу|в городе|за город\w*|қала ішінде|қала сыртына|доставк\w*|жеткізу", " ", t)
+        return bool(re.search(r"[A-Za-zА-Яа-яЁёӘ-ӿ]{3,}[\w\s.,\-]*\d", t))
 
     def address_answer(self, p: Parsed):
         """Бот только что спросил адрес: ответ с цифрой считаем адресом, а не блюдом."""
@@ -243,7 +326,7 @@ class Bot:
             return self.t("Пожалуйста! ", "Оқасы жоқ! ") + (self.next_question() if busy else self.t("Захотите заказать, просто напишите.", "Тапсырыс бергіңіз келсе, жаза салыңыз."))
         if p.bye and not (p.dishes or p.cuisine or p.people):
             return self.t("До встречи! Захотите поесть, пишите.", "Сау болыңыз! Тамақ керек болса, жаза салыңыз.")
-        if p.ask_menu and not (p.dishes or p.cuisine or p.people or p.budget or p.restaurant or busy):
+        if p.ask_menu and not (p.dishes or p.cuisine or p.people or p.budget or p.restaurant):
             p.ask_restaurants = True
         if p.ask_address and not p.address:
             names = [p.restaurant] if p.restaurant else (self.rests() if self.s["cart"] else None) or list(RESTAURANTS)
@@ -272,7 +355,8 @@ class Bot:
         if p.ask_restaurants:
             rows = [f"• {r.name}: {self.kitchen(r.name)}" for r in RESTAURANTS.values()]
             return self.t("В группе 8 ресторанов:\n", "Топта 8 мейрамхана бар:\n") + "\n".join(rows) + self.t(
-                "\nНапишите, чего хочется, на сколько человек и бюджет: подберу.", "\nНе қалайсыз, неше адам, бюджет қандай? Таңдап беремін.")
+                "\nНапишите, чего хочется и сколько вас, подберу.", "\nНе қалайсыз, неше адамсыз? Таңдап беремін.") if not self.s["cart"] else self.t(
+                "В группе 8 ресторанов:\n", "Топта 8 мейрамхана бар:\n") + "\n".join(rows) + tail()
         return None
 
     def about_dish(self, p: Parsed) -> str | None:
@@ -339,6 +423,12 @@ class Bot:
             if answer := self.refusal(p):
                 return answer
             stage = s["stage"]
+        if p.enough:
+            if stage in ("proposed", "details", "confirm"):
+                p.yes = stage != "details"
+                s["upsell_done"] = True     # гость сказал, что больше ничего не нужно: не навязываем
+            elif stage in ("upsell", "choose"):
+                p.no = True
         if stage == "choose" and (picked := self.pick_option()):
             return self.add_items(picked)
         if stage == "choose" and p.no and not p.dishes:
@@ -360,6 +450,8 @@ class Bot:
             p.yes = True        # «добавьте», «қосыңыз»
         if stage == "upsell" and p.dishes and s["upsell"] and p.yes and self.mentions(s["upsell"], p):
             p.dishes = []
+        if stage == "choose" and not p.dishes and not (p.restaurant or p.budget or p.budget_per_person or p.cuisine or p.surprise):
+            return self.while_choosing(p)
         early = self.time_only(p) if has_time and not s["cart"] else None
         if p.people and s.get("dish") and s["cart"] and not (p.dishes or p.cuisine or p.restaurant):
             p.dishes, s["cart"], s["stage"] = [Dish(text=s["dish"])], {}, "clarify"    # «плов», потом «нас четверо»
@@ -371,8 +463,13 @@ class Bot:
         food_change = p.spicy is not None or p.exclude or p.allergies
 
         if s["cart"]:
+            if p.other or p.no or p.exclude or p.allergies or p.vegetarian or p.spicy is not None:
+                self.assume_people()
             if p.other:
                 return self.propose(again=True)
+            if p.people and not (p.cuisine or p.restaurant or p.budget or p.budget_per_person or p.kids or s.get("auto") or s.get("dish")) \
+                    and (one := self.scale(p.people)):
+                return one
             if wants_new and not (stage == "proposed" and p.yes) and self.changes_plan(p):
                 return self.propose()
             if food_change or p.vegetarian:
@@ -410,6 +507,8 @@ class Bot:
                 note = self.take_time(p)
                 if note:
                     return note
+                if p.no and not slots and re.search(r"\bне то\b", clean(self.raw)[0]):
+                    return self.t("Что поменять: блюда, адрес, время или оплату?", "Нені өзгертеміз: тағам, мекенжай, уақыт әлде төлем?")
                 if not slots and not p.yes and not p.no:
                     miss = self.missing()
                     if miss == "address" and len(self.raw) >= 4:
@@ -425,6 +524,9 @@ class Bot:
                 return self.next_question()
 
         # подбора ещё не было
+        if stage == "choose" and (p.cuisine or p.restaurant or p.budget or p.budget_per_person or p.surprise):
+            s["options"], s["queue"] = [], []
+            return self.propose()
         if stage == "choose":
             return self.show_options(self.t("Не понял, какой вариант. ", "Қай нұсқа екенін түсінбедім. "))
         if wants_new or food_change or p.surprise:
@@ -446,10 +548,19 @@ class Bot:
             return self.t(f"Не разобрал «{self.raw[:40]}». ", f"«{self.raw[:40]}» дегенді түсінбедім. ") + self.ask_basics()
         if p.greeting or stage == "start":
             s["stage"] = "clarify"
-            hello = self.t("Здравствуйте! Я гид по 8 ресторанам MK Family в Актобе: ", "Сәлеметсіз бе! Мен Ақтөбедегі MK Family топтағы 8 мейрамхана бойынша гидпін: ")
-            return hello + self.t("казахская, узбекская, турецкая, азиатская и европейская кухня, выпечка и кофе. ",
-                                  "қазақ, өзбек, түрік, азия және еуропа асханасы, нан-тоқаш, кофе. ") + self.ask_basics()
+            s["basics"] = 1
+            return self.t("Здравствуйте! 🙂 Я бот-гид MK Family, помогу выбрать еду в 8 ресторанах Актобе. Чего хочется и сколько вас? Можно просто: «плов на двоих до 8 000 ₸».",
+                          "Сәлеметсіз бе! 🙂 Мен MK Family бот-гидімін, Ақтөбедегі 8 мейрамханадан тамақ таңдауға көмектесемін. Не жегіңіз келеді, неше адамсыз? Жай ғана жазыңыз: «екі адамға палау, 8 000 ₸ дейін».")
         return self.ask_basics()
+
+    def scale(self, n: int) -> str | None:
+        """«Нас трое», когда блюдо уже выбрано: меняем число порций, а не начинаем подбор заново."""
+        s = self.s
+        mains = [k for k in s["cart"] if ITEMS[k].role in ("main", "soup", "breakfast", "dessert") and ITEMS[k].serves == 1]
+        if len(mains) != 1:
+            return None
+        s["cart"][mains[0]] = n
+        return self.t(f"Понял, вас {n}, пересчитал.\n", f"Түсіндім, {n} адамсыз, қайта есептедім.\n") + self.after_change(None)
 
     def ask_basics(self) -> str:
         n = self.s["basics"] = self.s.get("basics", 0) + 1
@@ -686,9 +797,15 @@ class Bot:
             if prefs.people and prefs.people > 1 and not d.qty and not adding and opts[0].role in ("main", "platter") and len(p.dishes) == 1:
                 return "\n".join(notes + [self.group_dish(d, opts)])
             q = [t for t in planner.tokens(d.text)]
+            same = [i for i in opts if i.id in s["cart"]] if adding else []
+            generic = len(q) == 1 and q[0] in planner.GROUPS and q[0] not in ("вод",)
             perfect = [i for i in opts if set(i.toks) <= set(q) or norm(i.name).strip("«» ") == norm(d.text)]
             sure = opts if len(opts) == 1 else perfect if len({i.restaurant for i in perfect}) == 1 and len(perfect) == 1 else []
-            if not sure and scope and opts[0].role in ("drink", "side", "bread"):
+            if len(same) == 1 and not generic:
+                sure = same         # «ещё один лагман»: такой же, какой уже в заказе
+            if generic and len(opts) > 1:
+                sure = []           # «напитки есть?»: показываем список, а не выбираем за гостя
+            elif not sure and scope and opts[0].role in ("drink", "side", "bread"):
                 sure = [min(opts, key=lambda i: i.price)] if adding or len(p.dishes) > 1 else []
             if sure:
                 i = sure[0]
@@ -732,6 +849,41 @@ class Bot:
         cur = s["queue"].pop(0)
         s["options"], s["stage"] = cur["opts"], "choose"
         return self.show_options(cur["why"])
+
+    def while_choosing(self, p: Parsed) -> str:
+        """Гость ещё не назвал номер, а говорит что-то своё: отвечаем по делу и не заваливаем тем же списком."""
+        s = self.s
+        ask = self.t("Какой вариант берём? Напишите номер.", "Қай нұсқаны аламыз? Нөмірін жазыңыз.")
+        if p.allergies or p.exclude or p.vegetarian or p.spicy is not None:
+            left = [o for o in s["options"] if planner.allowed(ITEMS[o[0]], self.prefs)]
+            warn = self.warnings({k: 1 for k, _ in left}) if left else ""
+            if not left:
+                s["options"], s["queue"] = [], []
+                s["stage"] = (s.get("after") or "proposed") if s["cart"] else "clarify"
+                why = self.t("Тогда из этого списка вам ничего не подходит. ", "Онда бұл тізімнен сізге ештеңе келмейді. ")
+                return why + (self.next_question() if s["cart"] else self.ask_basics())
+            fewer = len(left) < len(s["options"])
+            s["options"] = left
+            head = self.t("Учёл, лишнее убрал.", "Ескердім, келмейтінін алып тастадым.") if fewer else self.t("Учёл, эти варианты подходят по описанию.", "Ескердім, сипаттамасы бойынша мына нұсқалар келеді.")
+            return self.show_options(head) + (f"\n{warn}" if warn else "")
+        if p.talk in ("taste", "enough"):
+            rows = [f"{n}. {ITEMS[k].title}: {ITEMS[k].description.strip().rstrip('.') or self.t('описания в меню нет', 'мәзірде сипаттамасы жоқ')}"
+                    + self.t(f", на {ITEMS[k].serves} чел.", f", {ITEMS[k].serves} адамға") for n, (k, _) in enumerate(s["options"], 1)]
+            return self.t("Вот что о них сказано в меню:\n", "Мәзірде олар туралы былай жазылған:\n") + "\n".join(rows) + "\n" + ask
+        if p.people:
+            return self.t(f"Понял, вас {p.people}. ", f"Түсіндім, {p.people} адамсыз. ") + ask
+        if p.other:
+            return self.t("Могу поискать другое: напишите блюдо или кухню. А если что-то из списка подходит, просто номер.",
+                          "Басқасын іздей аламын: тағамды не асхананы жазыңыз. Тізімнен бірдеңе ұнаса, нөмірін жазыңыз.")
+        if p.mode or p.payment or p.clock or p.asap or p.in_minutes is not None:
+            note = self.time_only(p) if p.clock or p.asap or p.in_minutes is not None else None
+            return (note or self.t("Хорошо, учту.", "Жақсы, ескеремін.")) + " " + ask
+        if p.yes:
+            return ask
+        if wish := unknown_wish(self.raw):
+            self.log("not_found", text=wish)
+            return self.t(f"«{wish}» в меню я не нашёл. ", f"«{wish}» мәзірден таппадым. ") + ask
+        return self.t("Не совсем понял. ", "Толық түсінбедім. ") + ask
 
     def show_options(self, why="") -> str:
         s, rows = self.s, []
@@ -907,7 +1059,7 @@ class Bot:
             return None
         s["upsell"], s["stage"] = item.id, "upsell"
         new = total(s["cart"]) + item.price
-        txt = self.t(f"Добавить {item.title} за {money(item.price)}? Получится {money(new)}.", f"{item.title} қосайық па, {money(item.price)}? Барлығы {money(new)} болады.")
+        txt = self.t(f"К этому подойдёт {item.title}, {money(item.price)}. Добавить? Получится {money(new)}.", f"Бұған {item.title} жарасады, {money(item.price)}. Қосайық па? Барлығы {money(new)} болады.")
         if p.budget and new > p.budget:
             txt += self.t(f" Это на {money(new - p.budget)} выше вашего бюджета, поэтому решайте сами.", f" Бұл бюджеттен {money(new - p.budget)} артық, өзіңіз шешіңіз.")
         if need and item.price >= need:
@@ -1036,7 +1188,7 @@ class Bot:
             return self.t("Оформляем?", "Рәсімдейміз бе?")
         if s["stage"] == "upsell" and s["upsell"]:
             i = ITEMS[s["upsell"]]
-            return self.t(f"Добавить {i.title} за {money(i.price)}: да или нет?", f"{i.title} қосамыз ба, {money(i.price)}: иә не жоқ?")
+            return self.t(f"{i.title}, {money(i.price)}: добавить, да или нет?", f"{i.title}, {money(i.price)}: қосамыз ба, иә не жоқ?")
         s["stage"] = "details"
         if s.get("suggest") and not o["time"]:
             near = datetime.fromisoformat(s["suggest"])

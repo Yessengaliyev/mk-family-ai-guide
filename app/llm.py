@@ -146,6 +146,13 @@ def merge(base: Parsed, ai: Parsed) -> Parsed:
     out.vegetarian = ai.vegetarian or base.vegetarian
     # отказ «не хочу плов» разбирают правила, модель могла принять его за заказ
     out.ask_menu, out.bye, out.switch, out.fixed = base.ask_menu, base.bye, base.switch, base.fixed
+    out.talk, out.swap, out.pair, out.enough = base.talk, base.swap, base.pair, base.enough
+    if base.enough:
+        out.no = out.other = False
+    if base.talk == "wait":
+        out.asap = out.no = False
+    if base.talk == "enough":
+        out.no = False
     if base.switch:
         out.lang = base.switch
     out.avoid, out.avoid_cuisine, out.avoid_restaurants, out.fresh = base.avoid, base.avoid_cuisine, base.avoid_restaurants, base.fresh
