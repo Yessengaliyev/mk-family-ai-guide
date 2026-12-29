@@ -251,6 +251,11 @@ async def meta_webhook(request: Request, tasks: BackgroundTasks):
             if value.get("metadata", {}).get("phone_number_id") != os.environ["META_PHONE_ID"]:
                 wa["другой номер"] += 1
                 continue
+            for st in value.get("statuses", []):        # что стало с нашим ответом
+                wa["статус " + str(st.get("status"))] += 1
+                for e in st.get("errors", []):
+                    wa_error.update(status="не доставлено", code=e.get("code"),
+                                    message=(str(e.get("title")) + ". " + str((e.get("error_data") or {}).get("details", "")))[:300])
             for m in value.get("messages", []):         # статусы доставки сюда не попадают
                 if m.get("from") and store.first_time(m["id"]):
                     wa["сообщений"] += 1
@@ -292,6 +297,7 @@ async def meta_handle(m: dict):
                 if err.get("code") == NOT_IN_LIST and re.fullmatch(r"7\d{10}", to):
                     to = "78" + to[1:]      # тестовый номер Meta хранит казахстанских получателей как 78…
                     r, err = await meta_send(c, to, part)
+                    wa["повтор с 78"] += 1
                 wa["отправлено" if r.status_code < 400 else "ошибок отправки"] += 1
                 if r.status_code >= 400:
                     wa_error.update(status=r.status_code, code=err.get("code"), message=err.get("message", "")[:200])
