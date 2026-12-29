@@ -51,8 +51,17 @@ class Store:
             self.db.execute("INSERT INTO events(guest,kind,data,at) VALUES(?,?,?,?)",
                             (guest, kind, json.dumps(data, ensure_ascii=False), now_local().isoformat()))
 
+    def forget(self, guest: str):
+        """Гость попросил удалить его данные."""
+        with self.lock, self.db:
+            for table in ("sessions", "orders", "events"):
+                self.db.execute(f"DELETE FROM {table} WHERE guest=?", (guest,))
+
     def first_time(self, sid: str) -> bool:
-        """Twilio может прислать одно сообщение дважды: второе пропускаем."""
+        """Meta и Twilio могут прислать сообщение дважды: второе пропускаем.
+
+        Внутри идентификатора Meta бывает номер телефона, поэтому храним только код."""
+        sid = guest_code(sid)
         with self.lock, self.db:
             return self.db.execute("INSERT OR IGNORE INTO seen VALUES(?,?)", (sid, now_local().isoformat())).rowcount == 1
 

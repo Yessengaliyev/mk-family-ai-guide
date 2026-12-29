@@ -53,10 +53,16 @@ async def lifespan(_):
 app = FastAPI(title="MK Family AI-гид", lifespan=lifespan)
 
 
+FORGET = r"удали\w* (все )?(мои|свои) данные|деректерімді (жой|өшір)"
+
+
 async def reply(user: str, text: str) -> str:
     """Одно сообщение гостя: понять, ответить, сохранить."""
     guest = guest_code(user)
     async with locks[guest]:            # сообщения одного гостя обрабатываем строго по очереди
+        if re.search(FORGET, text.lower()):
+            store.forget(guest)
+            return "Готово, данные этого чата удалены. / Дайын, осы чаттың деректері жойылды."
         state, last = store.session(guest)
         parsed = await llm.understand(text[:1000], last)
         bot = Bot(state or new_state(), now_local())
@@ -89,6 +95,11 @@ class ChatIn(BaseModel):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "chat.html")
+
+
+@app.get("/privacy")
+def privacy():
+    return FileResponse(STATIC / "privacy.html")
 
 
 @app.get("/health")

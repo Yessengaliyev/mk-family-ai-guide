@@ -136,3 +136,14 @@ def test_meta_kazakh_number_is_retried_with_eight(client, monkeypatch):
     monkeypatch.setattr(main.httpx, "AsyncClient", Fake)
     asyncio.run(main.meta_handle({"from": "77000000000", "id": "kz1", "type": "text", "text": {"body": "привет"}}))
     assert tried == ["77000000000", "787000000000"]
+
+
+def test_guest_can_delete_data(client):
+    say = lambda t, s="guest-aaa": client.post("/api/chat", json={"session": s, "text": t}).json()["reply"]
+    assert client.get("/privacy").status_code == 200
+    say("пицца с ананасами")
+    say("хочу устриц", "guest-bbb")
+    assert "удалены" in say("Удали мои данные")
+    left = {e["guest"] for e in main.store.events()}
+    assert left == {main.guest_code("web:guest-bbb")}
+    assert main.store.session(main.guest_code("web:guest-aaa"))[0] is None
