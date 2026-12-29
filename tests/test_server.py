@@ -147,3 +147,8 @@ def test_guest_can_delete_data(client):
     left = {e["guest"] for e in main.store.events()}
     assert left == {main.guest_code("web:guest-bbb")}
     assert main.store.session(main.guest_code("web:guest-aaa"))[0] is None
+
+
+def test_whatsapp_check_needs_password(client):
+    assert client.get("/api/whatsapp/1").status_code == 401
+    assert client.post("/api/whatsapp/1").status_code == 401

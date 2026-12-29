@@ -214,6 +214,10 @@ async def twilio(request: Request, tasks: BackgroundTasks):
 GRAPH = "https://graph.facebook.com/" + (os.getenv("META_API_VERSION") or "v23.0")
 
 
+wa = Counter()              # счётчики для диагностики: без номеров и текстов
+wa_error = {}               # последняя ошибка отправки
+
+
 def meta_ready() -> bool:
     return all(os.getenv(k) for k in ("META_TOKEN", "META_PHONE_ID", "META_APP_SECRET", "META_VERIFY_TOKEN"))
 
@@ -236,16 +240,20 @@ async def meta_webhook(request: Request, tasks: BackgroundTasks):
     if not meta_ready():
         raise HTTPException(503, "WhatsApp не настроен")
     raw = await request.body()
+    wa["запросов от Meta"] += 1
     want = "sha256=" + hmac.new(os.environ["META_APP_SECRET"].encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(want.encode(), request.headers.get("X-Hub-Signature-256", "").encode()):
+        wa["неверная подпись"] += 1
         raise HTTPException(403, "Неверная подпись")
     for entry in json.loads(raw).get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
             if value.get("metadata", {}).get("phone_number_id") != os.environ["META_PHONE_ID"]:
+                wa["другой номер"] += 1
                 continue
             for m in value.get("messages", []):         # статусы доставки сюда не попадают
                 if m.get("from") and store.first_time(m["id"]):
+                    wa["сообщений"] += 1
                     tasks.add_task(meta_handle, m)
     return {"ok": True}         # отвечаем сразу, иначе Meta пришлёт сообщение повторно
 
@@ -284,7 +292,9 @@ async def meta_handle(m: dict):
                 if err.get("code") == NOT_IN_LIST and re.fullmatch(r"7\d{10}", to):
                     to = "78" + to[1:]      # тестовый номер Meta хранит казахстанских получателей как 78…
                     r, err = await meta_send(c, to, part)
+                wa["отправлено" if r.status_code < 400 else "ошибок отправки"] += 1
                 if r.status_code >= 400:
+                    wa_error.update(status=r.status_code, code=err.get("code"), message=err.get("message", "")[:200])
                     log.error("Meta не приняла ответ: %s код %s %s", r.status_code, err.get("code"), err.get("message", "")[:200])
                     return
     except (httpx.HTTPError, ValueError) as e:
@@ -343,6 +353,30 @@ def panel_data():
     missed = Counter(e["text"].lower() for e in ev if e["kind"] == "not_found" and e.get("text"))
     return {"orders": orders, "statuses": STATUSES, "popular": wishes.most_common(12), "not_found": missed.most_common(12),
             "questions": [{"text": e["text"], "at": e["at"], "guest": e["guest"]} for e in ev if e["kind"] == "operator"][:20]}
+
+
+@app.get("/api/whatsapp/{account_id}", dependencies=[Depends(manager)])
+async def whatsapp_check(account_id: int):
+    """Видит ли Meta наш номер и привязано ли приложение к аккаунту WhatsApp."""
+    return {"счётчики": wa, "последняя ошибка": wa_error, "номер": await graph("GET", os.getenv("META_PHONE_ID", "")),
+            "привязка": await graph("GET", f"{account_id}/subscribed_apps")}
+
+
+@app.post("/api/whatsapp/{account_id}", dependencies=[Depends(manager)])
+async def whatsapp_subscribe(account_id: int):
+    """Привязать приложение к аккаунту: без этого Meta не присылает входящие сообщения."""
+    return await graph("POST", f"{account_id}/subscribed_apps")
+
+
+async def graph(method: str, path: str) -> dict:
+    if not meta_ready():
+        raise HTTPException(503, "WhatsApp не настроен")
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.request(method, f"{GRAPH}/{path}", headers=meta_auth())
+        return {"status": r.status_code, "body": r.json()}
+    except (httpx.HTTPError, ValueError) as e:
+        return {"status": 0, "body": type(e).__name__}
 
 
 class StatusIn(BaseModel):
