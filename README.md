@@ -42,6 +42,7 @@
 | `app/text.py` | нормализация текста, казахские буквы и синонимы |
 | `app/nlu.py` | разбор фраз по правилам |
 | `app/typos.py` | исправление опечаток: «дисерты», «пицу», «ghbdtn» |
+| `app/quick.py`, `static/` | кнопки быстрых ответов, корзина, веб-чат и панель |
 | `app/llm.py` | разбор фраз моделью Gemini или Claude и проверка её ответа |
 | `app/planner.py` | поиск блюд, набор под бюджет, допродажа |
 | `app/schedule.py` | часы работы и ближайшее время |
@@ -127,4 +128,4 @@ pytest -q
 
 ## Источники
 
-Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, 360dialog Sandbox, Twilio Sandbox for WhatsApp.
+Код написан командой с помощью Claude Code, готовых шаблонов ботов не использовали. Рисунки еды: Microsoft Fluent Emoji (MIT), шрифт Onest (OFL), это не фото блюд ресторанов. Библиотеки: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, python-multipart, Anthropic SDK, pytest. Сервисы: Claude API, ElevenLabs Scribe, WhatsApp Cloud API, 360dialog Sandbox, Twilio Sandbox for WhatsApp.

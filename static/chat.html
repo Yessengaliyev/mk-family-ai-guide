@@ -1,49 +1,161 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MK Family: гид по ресторанам</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MK Family: гид по ресторанам</title><link rel="icon" href="/assets/food/1f958.webp">
+<link rel="stylesheet" href="/assets/base.css">
 <style>
-:root{--bg:#f3efe8;--ink:#23201c;--bar:#1f4d3f;--me:#d8efd9;--it:#fff;--mut:#6d665d;--line:#ddd5c9}
-@media(prefers-color-scheme:dark){:root{--bg:#171513;--ink:#eee8df;--bar:#173a30;--me:#24483a;--it:#262320;--mut:#a59c90;--line:#3a352f}}
-*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
-header{background:var(--bar);color:#fff;padding:12px 16px}header b{display:block;font-size:17px}header span{font-size:13px;opacity:.85}
-#log{flex:1;overflow-y:auto;width:100%;max-width:760px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:8px}
-.m{max-width:85%;padding:9px 13px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
-.me{align-self:flex-end;background:var(--me)}.it{align-self:flex-start;background:var(--it)}.wait{color:var(--mut)}
-#hints{display:flex;gap:8px;flex-wrap:wrap;max-width:760px;margin:0 auto;padding:0 16px 8px;width:100%}
-#hints button{border:1px solid var(--line);background:none;color:inherit;border-radius:8px;padding:7px 11px;font:14px system-ui;cursor:pointer}
-form{display:flex;gap:8px;padding:10px 16px 14px;max-width:760px;margin:0 auto;width:100%}
-input{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--it);color:inherit;font:16px system-ui}
-form button{border:0;border-radius:10px;padding:0 16px;min-height:46px;background:var(--bar);color:#fff;font:600 15px system-ui;cursor:pointer}
-#mic{background:none;border:1px solid var(--line);color:inherit}#mic.on{background:#b3372b;color:#fff}
-:focus-visible{outline:2px solid #3b8f74;outline-offset:2px}
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.in{width:100%;max-width:1120px;margin:0 auto;padding:0 16px}
+header{background:var(--card)}
+header .in{display:flex;align-items:center;gap:10px;min-height:58px}
+.who{flex:1;min-width:0;line-height:1.2}.who b{display:block;font-weight:750;font-size:18px;letter-spacing:-.01em}.who span{font-size:13px;color:var(--mut)}
+.tool{border:1px solid var(--line);background:none;border-radius:10px;min-height:40px;padding:0 12px;font-size:14px;font-weight:550;white-space:nowrap}
+.tool:hover{background:var(--cloth)}
+.stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:24px;padding-block:0}
+.chat{min-height:0;display:flex;flex-direction:column}
+#log{flex:1;min-height:0;overflow-y:auto;padding:18px 0;display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;mask-image:linear-gradient(transparent,#000 14px calc(100% - 14px),transparent)}
+/* стартовый экран */
+.hero{position:relative;background:var(--brand);color:var(--onbrand);border-radius:22px;padding:26px 24px 104px;margin-bottom:58px;flex:none}
+.hero h1{margin:0 0 8px;font-weight:780;font-size:clamp(27px,4.6vw,40px);line-height:1.08;letter-spacing:-.025em;text-wrap:balance}
+.hero p{margin:0;max-width:46ch;font-size:16px;opacity:.9}
+.table{position:absolute;left:0;right:0;bottom:-40px;display:flex;justify-content:center;padding:0 14px}
+.table .pic{width:clamp(74px,13.2%,112px);height:auto;margin:0 -5px;filter:drop-shadow(0 10px 10px #0005);animation:serve .55s cubic-bezier(.2,1.3,.4,1) both}
+.table .pic:nth-child(even){translate:0 -18px}
+@keyframes serve{from{opacity:0;transform:translateY(-46px) rotate(-9deg)}}
+.start h2{margin:0 0 10px;font-size:17px;font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:3px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px;transition:transform .15s,box-shadow .15s}
+.tile:hover{transform:translateY(-2px);box-shadow:var(--shade)}
+.tile b{font-weight:680;line-height:1.2;margin-top:4px}.tile span{font-size:13px;line-height:1.3;color:var(--mut)}.tile .st{margin-top:auto;padding-top:4px;font-weight:550}
+.tile .open{color:var(--brand2)}@media(prefers-color-scheme:dark){.tile .open{color:#7fd0ad}}
+.art{margin:14px 2px 0;font-size:13px;color:var(--mut)}
+body:not(.talk) .stage{grid-template-columns:minmax(0,1fr)}body:not(.talk) aside{display:none}
+@media(min-width:901px){.tile{display:grid;grid-template-columns:48px 1fr;column-gap:12px;align-content:center;min-height:92px}.tile .pic{grid-row:span 3}.tiles{grid-template-columns:repeat(4,1fr)}.hero{padding:30px 34px 112px}.table .pic{margin:0 4px}}
+/* сообщения */
+.m{max-width:min(86%,560px);padding:10px 14px;border-radius:16px;overflow-wrap:anywhere;animation:say .2s ease-out;flex:none}
+@keyframes say{from{opacity:0;transform:translateY(6px)}}
+.m>p{margin:0}.m>p+p{margin-top:3px}
+.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:5px}
+.it{align-self:flex-start;background:var(--card);border-bottom-left-radius:5px;box-shadow:0 1px 2px #14231c12}
+.m b{font-weight:700}
+.dish{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:6px 0;border:0;background:none;margin:2px 0}
+.dish .nm{flex:1;min-width:0;line-height:1.25}.dish small{display:block;font-size:13px;color:var(--mut);line-height:1.3}
+.dish .pr{font-weight:680;white-space:nowrap;font-variant-numeric:tabular-nums}
+.opt{border:1px solid var(--line);border-radius:12px;padding:7px 11px 7px 8px;margin:6px 0;transition:border-color .15s,background .15s}
+.opt:not(:disabled):hover{border-color:var(--brand2);background:var(--cloth)}.opt:disabled{opacity:.72}
+.opt.picked{border-color:var(--brand2);opacity:1}
+.sum{font-weight:700;margin-top:6px!important}.warn{background:var(--warnbg);color:var(--warnink);border-radius:10px;padding:8px 10px;margin:6px 0!important;font-size:15px}
+.wait{color:var(--mut)}.wait i{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:4px;animation:dot 1s infinite}.wait i:nth-of-type(2){animation-delay:.15s}.wait i:nth-of-type(3){animation-delay:.3s}
+@keyframes dot{40%{transform:translateY(-4px)}0%,80%{transform:none;opacity:.5}}
+/* ввод */
+#quick{display:flex;gap:8px;flex-wrap:wrap;padding:2px 0 10px}#quick:empty{display:none}
+#quick button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:42px;padding:0 16px;font-size:15px;font-weight:550}
+#quick button:hover{border-color:var(--brand2)}#quick .main{background:var(--saffron);border-color:var(--saffron);color:var(--onsaffron);font-weight:680}
+form{display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px}
+form:focus-within{border-color:var(--brand2)}
+#t{flex:1;min-width:0;border:0;background:none;padding:10px 10px;outline:0;font-size:16px}#t::placeholder{color:var(--mut);opacity:1}
+form button{border:0;border-radius:13px;min-height:46px;min-width:46px;padding:0 18px;background:var(--brand);color:#fff;font-weight:650}form button:hover{background:var(--brand2)}
+#mic{background:none;color:var(--ink);border:1px solid var(--line);padding:0 14px}#mic.on{background:var(--bad);color:#fff}
+.note{margin:0;padding:8px 2px calc(10px + env(safe-area-inset-bottom));font-size:12.5px;color:var(--mut);line-height:1.35}.note a{color:inherit}
+/* заказ */
+aside{min-height:0;overflow-y:auto;padding:18px 0}
+.bill{background:var(--card);border-radius:18px;box-shadow:var(--shade);overflow:hidden}
+.bill h2{margin:0;font-size:18px;font-weight:720;padding:16px 18px 4px}.bill .body{padding:0 18px 18px}
+.bill .where{font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 0}
+.bill .none{text-align:center;color:var(--mut);font-size:15px;padding:10px 6px 6px}.bill .none .pic{margin:6px auto 10px;opacity:.85}
+.bill .all{display:flex;justify-content:space-between;font-weight:750;font-size:18px;border-top:2px dashed var(--line);margin-top:10px;padding-top:12px;font-variant-numeric:tabular-nums}
+.free{font-size:14px;margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center}.free .pic{grid-row:span 2}
+.track{height:8px;border-radius:9px;background:var(--cloth);overflow:hidden}.track i{display:block;height:100%;background:var(--saffron);border-radius:9px;transition:width .5s}
+#peek{display:none}
+@media(max-width:900px){
+ .stage{display:flex;flex-direction:column;gap:0}aside{order:-1;padding:0;overflow:visible;position:relative;z-index:2;flex:none}
+ .chat{flex:1}.bill{border-radius:0 0 16px 16px;margin:0 -4px}.bill h2{display:none}.bill .body{display:none;max-height:56dvh;overflow-y:auto}
+ aside.has #peek{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;border:0;background:none;padding:0 16px;font-weight:650;font-variant-numeric:tabular-nums}
+ #peek .pic{margin-right:2px}#peek svg{margin-left:auto;transition:rotate .2s}aside.show #peek svg{rotate:180deg}aside.show .body{display:block}aside:not(.has){display:none}
+ .hero{padding:22px 18px 84px;margin-bottom:46px}.table{bottom:-32px;padding:0 6px}.table .pic{width:21%}.table .pic:nth-child(n+6){display:none}
+ .tiles{grid-template-columns:1fr 1fr}.m{max-width:92%}
+ .who b{white-space:nowrap}
+ .who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #quick{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding-inline:16px}#quick button{flex:none}
+}
+@media(max-width:350px){header .in{gap:7px}.tool{padding:0 9px;font-size:13px}.who b{font-size:16px}body.talk .who span{display:none}}
 </style></head><body>
-<header><b>MK Family</b><span>Гид по 8 ресторанам Актобе. Прототип: оплата имитируется, адреса вымышленные. <a href="/privacy" style="color:inherit">Конфиденциальность</a></span></header>
-<main id="log" aria-live="polite"></main>
-<div id="hints"></div>
-<form id="f"><input id="t" maxlength="1000" autocomplete="off" aria-label="Сообщение" placeholder="Чего хочется?">
-<button type="button" id="mic" hidden>Голос</button><button>Отправить</button></form>
+<header><div class="in"><img src="/assets/food/1f958.webp" width="38" height="38" alt=""><div class="who"><b>MK Family</b><span id="sub"></span></div>
+<button class="tool" id="lang" type="button"></button><button class="tool" id="again" type="button" hidden></button></div><div class="horn"></div></header>
+<div class="stage in"><main class="chat"><div id="log" aria-live="polite"></div><div id="quick"></div>
+<form id="f"><input id="t" maxlength="1000" autocomplete="off" enterkeyhint="send"><button type="button" id="mic" hidden></button><button id="go"></button></form>
+<p class="note"><span id="note"></span> <a href="/privacy" id="priv"></a></p></main>
+<aside id="side"><div class="bill"><button id="peek" type="button" aria-expanded="false"></button><h2 id="bt"></h2><div class="body" id="bill"></div></div></aside></div>
+<script src="/assets/food.js"></script>
 <script>
-const $=i=>document.getElementById(i);let sid;
-try{sid=localStorage.sid}catch{}
-sid=sid||[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
-try{localStorage.sid=sid}catch{}
-function add(t,c){const d=document.createElement('div');d.className='m '+c;
- t.split(/\*([^*\n]+)\*/).forEach((p,i)=>{if(i%2){const b=document.createElement('b');b.textContent=p;d.append(b)}else d.append(p)});
- $('log').append(d);d.scrollIntoView({block:'end'});return d}
-async function call(url,opt){const w=add('Печатает…','it wait');try{const r=await fetch(url,opt);const j=await r.json();w.remove();
- if(!r.ok)throw Error(r.status==429?'Слишком много сообщений, подождите минуту.':'Сервер не ответил, попробуйте ещё раз.');return j}
- catch(e){w.remove();add(e.message&&!/fetch|JSON/i.test(e.message)?e.message:'Нет связи с сервером, попробуйте ещё раз.','it')}}
-async function send(t){t=t.trim();if(!t)return;$('hints').textContent='';add(t,'me');
- const j=await call('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sid,text:t})});if(j)add(j.reply,'it')}
-$('f').onsubmit=e=>{e.preventDefault();send($('t').value);$('t').value=''};
-['Азиатское на двоих до 7 000 ₸','Что-нибудь до 5 000 ₸','Нас 5, хотим бешбармак','Маған екі адамға бірдеңе'].forEach(h=>{const b=document.createElement('button');b.type='button';b.textContent=h;b.onclick=()=>send(h);$('hints').append(b)});
-add('Здравствуйте! Напишите, чего хочется, на сколько человек и какой бюджет. Можно по-русски и қазақша.','it');
-let rec;fetch('/health').then(r=>r.json()).then(h=>{if(h.voice&&navigator.mediaDevices&&window.MediaRecorder)$('mic').hidden=false}).catch(()=>{});
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const TXT={ru:{sub:'AI-гид в Актобе',other:'Қазақша',again:'Заново',h:'Что сегодня на столе?',p:'Напишите, чего хочется и сколько вас. Подберу ресторан, уложусь в бюджет и соберу заказ.',
+ pick:'Или начните с ресторана',open:'открыто',shut:'сейчас закрыто',ph:'Например: плов на двоих',go:'Отправить',mic:'Голос',stop:'Стоп',msg:'Сообщение',note:'Прототип: оплата имитируется, адреса вымышленные.',art:'Картинки нарисованы для настроения, это не фото блюд.',priv:'Конфиденциальность',
+ bill:'Ваш заказ',none:'Пока пусто. Заказ появится здесь, как только что-нибудь подберём.',all:'Итого',sent:'Передан оператору',n:'позиц.',city:'по городу',suburb:'за город',left:(m,z)=>`Ещё ${m} до бесплатной доставки ${z}`,free:z=>`Доставка ${z} бесплатно`,
+ type:'Печатает',many:'Слишком много сообщений, подождите минуту.',err:'Сервер не ответил, попробуйте ещё раз.',net:'Нет связи с сервером, попробуйте ещё раз.',nomic:'Нет доступа к микрофону.',want:r=>'Хочу поесть в '+r,reset:'начать заново',
+ try:['Азиатское на двоих до 7 000 ₸','Что-нибудь сладкое','Нас 5, хотим бешбармак']},
+kk:{sub:'Ақтөбе AI-гиді',other:'Русский',again:'Қайтадан',h:'Бүгін дастарқанда не бар?',p:'Не жегіңіз келеді, неше адамсыз? Мейрамхана таңдап, бюджетке сыйғызып, тапсырыс жинаймын.',
+ pick:'Немесе мейрамханадан бастаңыз',open:'ашық',shut:'қазір жабық',ph:'Мысалы: екі адамға палау',go:'Жіберу',mic:'Дауыс',stop:'Тоқта',msg:'Хабарлама',note:'Прототип: төлем шартты, мекенжайлар ойдан шығарылған.',art:'Суреттер көңіл күй үшін салынған, бұл тағамдардың фотосы емес.',priv:'Құпиялылық',
+ bill:'Тапсырысыңыз',none:'Әзірге бос. Бірдеңе таңдасақ, тапсырыс осында шығады.',all:'Барлығы',sent:'Операторға жіберілді',n:'тағам',city:'қала ішінде',suburb:'қала сыртына',left:(m,z)=>`Тегін жеткізуге (${z}) тағы ${m} керек`,free:z=>`Жеткізу ${z} тегін`,
+ type:'Жазып жатыр',many:'Хабарлама тым көп, бір минут күте тұрыңыз.',err:'Сервер жауап бермеді, қайталап көріңіз.',net:'Сервермен байланыс жоқ, қайталап көріңіз.',nomic:'Микрофонға рұқсат жоқ.',want:r=>r+' мейрамханасынан тамақ керек',reset:'қайтадан бастайық',
+ try:['Екі адамға азия тағамы, 7 000 ₸ дейін','Тәтті бірдеңе','Беспіз, бешбармақ керек']}};
+const ART={'Taksim Fast Food':'1f959','Wok Point':'1f961','Friday':'1f354','NAN Cakes&Bakes':'1f950','AFSONA':'1f35b','Afsona Family':'1f35c','Sarqyt':'1f958',"Traveler's Coffee":'2615'};
+const keep={get(k){try{return localStorage[k]}catch{}},set(k,v){try{localStorage[k]=v}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+const sid=keep.get('sid')||[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');keep.set('sid',sid);
+let lang=keep.get('lang')=='kk'?'kk':'ru',L=TXT[lang],rests=[],past=[],view={quick:[],cart:null},busy=false;
+const kzt=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')+' ₸';
+
+function words(p,t){t.split(/\*([^*\n]+)\*/).forEach((x,i)=>{if(x)p.append(i%2?el('b','',x):x)});return p}
+function dish(tag,code,name,small,price){const d=el(tag,'dish'),n=el('span','nm');words(n,name);if(small)n.append(el('small','',small));d.append(pic(code,40),n,el('span','pr',price));return d}
+function fill(d,t){for(const line of t.split('\n')){if(!line.trim())continue;let m;
+ if(m=line.match(/^(\d)\. (.+?) — ([\d\s]+₸)(.*)$/)){const cut=m[2].lastIndexOf(', '),full=cut>0?m[2].slice(0,cut):m[2],port=full.match(/^(.*) \(([^()]*)\)$/),
+   small=[port&&port[2],cut>0&&m[2].slice(cut+2),m[4].trim().replace(/[()]/g,'')].filter(Boolean).join(' · ');
+   const o=dish('button',food(full),port?port[1]:full,small,m[3]);o.type='button';o.classList.add('opt');o.onclick=()=>{o.classList.add('picked');send(m[1])};d.append(o)}
+ else if(m=line.match(/^• (.+?)(?: × (\d+))? (?:—|=) ([\d\s]+₸)(.*)$/))d.append(dish('div',food(m[1]),m[1]+(m[2]?' × '+m[2]:''),m[4].trim(),m[3]));
+ else{const w=line.startsWith('⚠️'),s=/^\*?(Итого|Барлығы|Тағамдар)/.test(line);d.append(words(el('p',w?'warn':s?'sum':''),w?line.replace(/^⚠️\s*/,''):line))}}}
+function add(t,c,save=true){const d=el('div','m '+c);if(c=='it')fill(d,t);else d.append(el('p','',t));$('log').append(d);
+ down(d);if(save){past.push([c,t]);past=past.slice(-60);keep.set('past',JSON.stringify(past))}return d}
+function down(d=$('log').lastElementChild){const log=$('log');if(d)log.scrollTop=d.offsetHeight>log.clientHeight-40?log.scrollTop+d.getBoundingClientRect().top-log.getBoundingClientRect().top-12:log.scrollHeight}
+function talk(on){document.body.classList.toggle('talk',on);$('again').hidden=!on}
+function quick(){const q=$('quick');q.textContent='';const list=document.body.classList.contains('talk')?view.quick:L.try.map(x=>({label:x,text:x}));
+ for(const b of list||[]){const e=el('button',b.main?'main':'',b.label);e.type='button';e.onclick=()=>send(b.text);q.append(e)}q.scrollLeft=0}
+function bill(){const c=view.cart||{items:[]},b=$('bill'),p=$('peek');b.textContent='';$('side').classList.toggle('has',c.items.length>0);$('bt').textContent=c.done?L.sent:L.bill;
+ if(!c.items.length){$('side').classList.remove('show');const n=el('div','none');n.append(pic('1f37d-fe0f',92),L.none);b.append(n);return}
+ let at='';for(const i of c.items){if(i.restaurant!=at)b.append(el('p','where',at=i.restaurant));b.append(dish('div',food(i.title,i.role),i.title+(i.qty>1?' × '+i.qty:''),i.portion,kzt(i.sum)))}
+ const a=el('div','all');a.append(el('span','',L.all),el('span','',kzt(c.total)));b.append(a);
+ if(c.free){const f=el('div','free'),t=el('div','track'),z=L[c.free.zone],bar=el('i');bar.style.width=Math.min(100,c.total/c.free.from*100)+'%';t.append(bar);
+  f.append(pic('1f6f5',38),el('span','',c.free.left?L.left(kzt(c.free.left),z):L.free(z)),t);b.append(f)}
+ p.textContent='';p.append(pic(food(c.items[0].title,c.items[0].role),30),(c.done?L.sent:L.bill)+': '+kzt(c.total));
+ p.insertAdjacentHTML('beforeend','<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7l5 5 5-5"/></svg>')}
+function start(){if(document.body.classList.contains('talk'))return;const log=$('log');log.textContent='';const s=el('div','start'),h=el('div','hero'),t=el('div','table');
+ h.append(el('h1','',L.h),el('p','',L.p));['1f35c','1f355','1f35b','1f959','1f958','1f354','1f961','1f370'].forEach((c,i)=>{const e=pic(c,112);e.style.animationDelay=i*70+'ms';t.append(e)});h.append(t);s.append(h);
+ if(rests.length){s.append(el('h2','',L.pick));const g=el('div','tiles');for(const r of rests){const b=el('button','tile');b.type='button';b.append(pic(ART[r.name]||'1f37d-fe0f',48),el('b','',r.name),el('span','',r[lang]),el('span','st'+(r.open?' open':''),r.open?L.open:L.shut));b.onclick=()=>send(L.want(r.name));g.append(b)}s.append(g)}s.append(el('p','art',L.art));
+ log.append(s);log.scrollTop=0}
+function speak(l){lang=l;L=TXT[l];keep.set('lang',l);document.documentElement.lang=l;$('sub').textContent=L.sub;$('lang').textContent=L.other;$('again').textContent=L.again;$('t').placeholder=L.ph;$('t').ariaLabel=L.msg;$('go').textContent=L.go;
+ if(!rec)$('mic').textContent=L.mic;$('note').textContent=L.note;$('priv').textContent=L.priv;start();quick();bill()}
+function got(j){view=j;keep.set('view',JSON.stringify({quick:j.quick,cart:j.cart}));if(j.lang&&j.lang!=lang)speak(j.lang);else{quick();bill()}down()}
+
+async function call(url,opt){busy=true;const w=add(L.type,'it wait',false);w.firstChild?.append(el('i'),el('i'),el('i'));w.firstChild||w.append(L.type,el('i'),el('i'),el('i'));$('log').scrollTop=$('log').scrollHeight;
+ try{const r=await fetch(url,opt);if(!r.ok)throw Error(r.status==429?L.many:L.err);const j=await r.json();w.remove();return j}
+ catch(e){w.remove();add([L.many,L.err].includes(e.message)?e.message:L.net,'it',false);quick()}finally{busy=false}}
+const post=t=>call('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sid,text:t})});
+function begin(){if(!document.body.classList.contains('talk')){$('log').textContent='';talk(true)}document.querySelectorAll('.opt').forEach(o=>o.disabled=true);$('quick').textContent=''}
+async function send(t){t=t.trim();if(!t||busy)return;begin();add(t,'me');const j=await post(t);if(j){add(j.reply,'it');got(j);if(/данные этого чата удалены/.test(j.reply))['past','view'].forEach(keep.del)}}
+$('f').onsubmit=e=>{e.preventDefault();if(busy)return;send($('t').value);$('t').value=''};
+$('again').onclick=async()=>{if(busy)return;const r=L.reset;begin();if(!await post(r))return;past=[];['past','view'].forEach(keep.del);view={quick:[],cart:null};talk(false);speak(lang)};
+$('lang').onclick=()=>speak(lang=='ru'?'kk':'ru');
+$('peek').onclick=()=>$('peek').ariaExpanded=$('side').classList.toggle('show');
+let rec;
+try{past=JSON.parse(keep.get('past')||'[]');view=JSON.parse(keep.get('view')||'null')||view}catch{past=[]}
+if(past.length){talk(true);past.forEach(([c,t])=>add(t,c,false));const all=document.querySelectorAll('.m');all.forEach((m,i)=>{if(i<all.length-1)m.querySelectorAll('.opt').forEach(o=>o.disabled=true)})}
+speak(lang);down();
+fetch('/api/restaurants').then(r=>r.json()).then(r=>{rests=r;start()}).catch(()=>{});
+fetch('/health').then(r=>r.json()).then(h=>{if(h.voice&&navigator.mediaDevices&&window.MediaRecorder)$('mic').hidden=false}).catch(()=>{});
+if(matchMedia('(hover:hover)').matches)$('t').focus();
 $('mic').onclick=async()=>{if(rec){rec.stop();return}
  try{const s=await navigator.mediaDevices.getUserMedia({audio:true});const parts=[];rec=new MediaRecorder(s);
  rec.ondataavailable=e=>parts.push(e.data);
- rec.onstop=async()=>{const type=rec.mimeType;rec=null;$('mic').className='';$('mic').textContent='Голос';s.getTracks().forEach(x=>x.stop());
+ rec.onstop=async()=>{const type=rec.mimeType;rec=null;$('mic').className='';$('mic').textContent=L.mic;s.getTracks().forEach(x=>x.stop());
   const fd=new FormData();fd.append('session',sid);fd.append('audio',new Blob(parts,{type}),'voice');
-  const j=await call('/api/voice',{method:'POST',body:fd});if(j){if(j.heard)add('🎤 '+j.heard,'me');add(j.reply,'it')}};
- rec.start();$('mic').className='on';$('mic').textContent='Стоп'}catch{rec=null;add('Нет доступа к микрофону.','it')}};
+  begin();const j=await call('/api/voice',{method:'POST',body:fd});if(j){if(j.heard)add('🎤 '+j.heard,'me');add(j.reply,'it');got(j)}};
+ rec.start();$('mic').className='on';$('mic').textContent=L.stop}catch{rec=null;add(L.nomic,'it',false)}};
 </script></body></html>

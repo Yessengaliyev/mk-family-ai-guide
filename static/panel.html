@@ -1,36 +1,44 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MK Family: панель</title>
+<title>MK Family: панель</title><link rel="icon" href="/assets/food/1f958.webp"><link rel="stylesheet" href="/assets/base.css">
 <style>
-:root{--bg:#f6f4f0;--ink:#23201c;--card:#fff;--mut:#6d665d;--line:#ddd5c9;--acc:#1f6a54;--warn:#a3301f}
-@media(prefers-color-scheme:dark){:root{--bg:#171513;--ink:#eee8df;--card:#22201d;--mut:#a59c90;--line:#3a352f;--acc:#63b89c;--warn:#f08a78}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
-main{max-width:1200px;margin:0 auto;padding:20px 16px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px}
-@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
-h1{font-size:22px;margin:0;padding:20px 16px 0;max-width:1200px;margin:0 auto}h2{font-size:17px;margin:0 0 10px}
-.o{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
-.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
-.mut{color:var(--mut);font-size:14px}.warn{color:var(--warn);font-weight:600}
-table{width:100%;border-collapse:collapse;margin:8px 0}td{padding:4px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:inherit}
-section{margin-bottom:28px}
-</style></head><body><h1>Заказы MK Family</h1>
-<main><div id="orders"></div><aside><section><h2>Что ищут чаще</h2><table id="pop"></table></section>
-<section><h2>Искали, но не нашли</h2><table id="miss"></table></section><section><h2>Вопросы оператору</h2><div id="q"></div></section></aside></main>
+body{font-size:15px}
+.in{max-width:1200px;margin:0 auto;padding:0 16px}
+header{background:var(--card)}header .in{display:flex;align-items:center;gap:10px;min-height:58px}h1{font-size:19px;font-weight:750;margin:0;letter-spacing:-.01em}
+main.in{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:24px;padding-block:20px}
+.nums{display:flex;gap:28px;flex-wrap:wrap;margin:20px 0 0}.nums b{display:block;font-size:26px;font-weight:760;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.nums span{color:var(--mut);font-size:14px}
+h2{font-size:16px;font-weight:700;margin:0 0 8px}
+.o,section{background:var(--card);border-radius:16px;padding:16px 18px;margin-bottom:14px;box-shadow:0 1px 2px #14231c12}
+.o.new{box-shadow:inset 0 0 0 2px var(--saffron)}
+.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}.top b{font-size:17px;font-weight:720}
+.mut{color:var(--mut);font-size:14px}.warn{background:var(--warnbg);color:var(--warnink);border-radius:10px;padding:8px 10px;margin-top:8px;font-weight:600}
+.d{display:flex;align-items:center;gap:10px;padding:5px 0}.d span:nth-child(2){flex:1;min-width:0}.d>:last-child{font-weight:680;white-space:nowrap;font-variant-numeric:tabular-nums}
+.all{display:flex;justify-content:space-between;font-weight:750;font-size:17px;border-top:2px dashed var(--line);margin:8px 0 10px;padding-top:10px}
+table{width:100%;border-collapse:collapse}td{padding:6px 0;border-top:1px solid var(--line);vertical-align:top}tr:first-child td{border:0}td:last-child{text-align:right;font-weight:680;font-variant-numeric:tabular-nums;padding-left:12px}caption{text-align:left}
+select{min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--cloth);font-weight:600}
+.none{text-align:center;padding:36px 16px}.none .pic{margin:0 auto 12px}section p{margin:6px 0 0}
+@media(max-width:800px){main.in{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><header><div class="in"><img src="/assets/food/1f958.webp" width="38" height="38" alt=""><h1>Заказы MK Family</h1></div><div class="horn"></div></header>
+<div class="in"><div class="nums" id="nums"></div></div>
+<main class="in"><div id="orders"></div><aside><section><h2>Искали, но не нашли</h2><table id="miss"></table></section>
+<section><h2>Что ищут чаще</h2><table id="pop"></table></section><section><h2>Вопросы оператору</h2><div id="q"></div></section></aside></main>
+<script src="/assets/food.js"></script>
 <script>
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
-const kzt=n=>n.toLocaleString('ru-RU')+' ₸',tm=s=>new Date(s).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const kzt=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')+' ₸',tm=s=>new Date(s).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const pay={kaspi:'Kaspi',card:'карта',cash:'наличные'};let last='';
 function rows(t,list){t.textContent='';if(!list.length)t.append(el('caption','Пока пусто','mut'));list.forEach(([a,b])=>{const r=t.insertRow();r.insertCell().textContent=a;r.insertCell().textContent=b})}
+function num(n,x){const d=el('div');d.append(el('b',n),el('span',x));return d}
 async function load(){let raw;try{const r=await fetch('/api/panel');if(!r.ok)return;raw=await r.text()}catch{return}
- if(raw===last||document.activeElement.tagName==='SELECT')return;last=raw;const d=JSON.parse(raw);
- const box=$('orders');box.textContent='';if(!d.orders.length)box.append(el('p','Заказов пока нет. Они появятся здесь, как только гость подтвердит заказ в чате.','mut'));
- for(const o of d.orders){const c=el('article',null,'o'),top=el('div',null,'top');top.append(el('b',o.number+', '+o.restaurants.join(' + ')));
+ if(raw===last||document.activeElement.tagName==='SELECT')return;last=raw;const d=JSON.parse(raw),first=d.statuses[0];
+ $('nums').textContent='';$('nums').append(num(d.orders.filter(o=>o.status===first).length,'ждут оператора'),num(d.orders.length,'заказов'),num(kzt(d.orders.reduce((a,o)=>a+o.total,0)),'сумма за блюда'));
+ const box=$('orders');box.textContent='';if(!d.orders.length){const n=el('div',null,'o none');n.append(pic('1f37d-fe0f',96),el('div','Заказов пока нет. Они появятся здесь, как только гость подтвердит заказ в чате.','mut'));box.append(n)}
+ for(const o of d.orders){const c=el('article',null,'o'+(o.status===first?' new':'')),top=el('div',null,'top');top.append(el('b',o.number+', '+o.restaurants.join(' + ')));
   const s=el('select');s.ariaLabel='Статус '+o.number;d.statuses.forEach(x=>{const p=el('option',x);p.selected=x===o.status;s.append(p)});
   s.onchange=async()=>{const r=await fetch('/api/panel/orders/'+o.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s.value})});if(!r.ok)alert('Статус не сохранился');s.blur();last='';load()};
   top.append(s);c.append(top,el('div','К '+tm(o.time)+', создан '+tm(o.at)+', гость '+o.guest+(o.people?', '+o.people+' чел.':''),'mut'));
-  const t=el('table');o.items.forEach(i=>{const r=t.insertRow();r.insertCell().textContent=i.name+(i.portion?' ('+i.portion+')':'')+(i.qty>1?' × '+i.qty:'')+(o.restaurants.length>1?', '+i.restaurant:'');r.insertCell().textContent=kzt(i.sum)});
-  const r=t.insertRow();r.insertCell().append(el('b','Итого за блюда'));r.insertCell().append(el('b',kzt(o.total)));c.append(t);
+  o.items.forEach(i=>{const r=el('div',null,'d');r.append(pic(food(i.name),36),el('span',i.name+(i.portion?' ('+i.portion+')':'')+(i.qty>1?' × '+i.qty:'')+(o.restaurants.length>1?', '+i.restaurant:'')),el('span',kzt(i.sum)));c.append(r)});
+  const a=el('div',null,'all');a.append(el('span','Итого за блюда'),el('span',kzt(o.total)));c.append(a);
   c.append(el('div',o.mode==='delivery'?'Доставка '+(o.zone==='city'?'по городу':'за город')+': '+o.address:'Самовывоз'+(o.branch?': '+o.branch:'')));
   o.delivery.forEach(x=>c.append(el('div',x,'mut')));c.append(el('div','Оплата: '+pay[o.payment]+' (имитация)','mut'));
   o.notes.forEach(x=>c.append(el('div',x,/АЛЛЕРГИЯ/.test(x)?'warn':'')));box.append(c)}

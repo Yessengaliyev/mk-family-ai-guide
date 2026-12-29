@@ -18,12 +18,13 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 load_dotenv()
 
-from . import llm, voice                          # noqa: E402
+from . import llm, quick, voice                       # noqa: E402
 from .dialog import Bot, new_state                # noqa: E402
 from .menu import ITEMS                           # noqa: E402
 from .planner import CUISINE_NAME                # noqa: E402
@@ -53,6 +54,7 @@ async def lifespan(_):
 
 
 app = FastAPI(title="MK Family AI-гид", lifespan=lifespan)
+app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
 
 
 FORGET = r"удали\w* (все )?(мои|свои) данные|деректерімді (жой|өшір)"
@@ -113,7 +115,26 @@ def health():
 async def chat(body: ChatIn, request: Request):
     limit("ip:" + (request.client.host if request.client else "?"), 60)
     limit("s:" + body.session)
-    return {"reply": await reply("web:" + body.session, body.text)}
+    return {"reply": await reply("web:" + body.session, body.text), **web_view(body.session)}
+
+
+def web_view(session: str) -> dict:
+    """Что показать в веб-чате рядом с ответом: кнопки и корзину."""
+    state, last = store.session(guest_code("web:" + session))
+    try:
+        return _view(state, last)
+    except Exception:       # из-за кнопок ответ бота пропасть не должен
+        log.exception("не собрал кнопки")
+        return {"quick": [], "cart": None, "lang": state["lang"] if state else "ru"}
+
+
+def _view(state: dict | None, last: str) -> dict:
+    return {"quick": quick.buttons(state, last, now_local()), "cart": quick.cart(state), "lang": state["lang"] if state else "ru"}
+
+
+@app.get("/api/restaurants")
+def restaurants():
+    return quick.restaurants(now_local())
 
 
 @app.post("/api/voice")
@@ -124,8 +145,8 @@ async def chat_voice(request: Request, session: str = Form(min_length=8, max_len
         raise HTTPException(413, "Слишком длинная запись")
     text = await voice.transcribe(data, audio.content_type or "audio/webm")
     if not text:
-        return {"heard": None, "reply": NOT_HEARD}
-    return {"heard": text, "reply": await reply("web:" + session, text)}
+        return {"heard": None, "reply": NOT_HEARD, **web_view(session)}
+    return {"heard": text, "reply": await reply("web:" + session, text), **web_view(session)}
 
 
 NOT_HEARD = "Не смог разобрать голосовое. Напишите, пожалуйста, текстом. / Дауыстық хабарламаны түсінбедім, мәтінмен жазыңызшы."
